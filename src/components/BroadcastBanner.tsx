@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DisplaySettings, LiveCuePayload } from '../types';
 import { measureTextPx, wrapBalancedLines } from '../lib/textMeasure';
+import { formatLinesForMode } from '../lib/lyricsParser';
 
 interface BroadcastBannerProps {
   cue: LiveCuePayload;
@@ -94,12 +95,20 @@ export const BroadcastBanner: React.FC<BroadcastBannerProps> = ({
   const rightVirtualReserve = 72;
   const mainAvailVirtualW = Math.max(360, boxVirtualW - accentVirtualReserve - rightVirtualReserve);
 
+  const effectiveMainWeight = Math.max(400, settings.fontWeight);
+
   // Pick crisp, legible line layout for Tier 2 (Current Lyric):
-  // - 1 short line stays 1 bold dominant line (like "Way maker, miracle worker")
-  // - 1 very long line auto-wraps onto 2 balanced large lines instead of shrinking tiny
-  // - 2-4 line grouped sections keep their natural line breaks (max 4, comfortable for Telugu!)
+  // - Honors explicit lineMode (1L / 2L / 3L) when selected from toolbar or Layout panel
+  // - In Auto (0): 1 short line stays 1 bold dominant line; 1 very long line wraps onto 2 balanced lines;
+  //   2-4 line grouped sections keep their natural line breaks so Telugu stays big & readable!
   const displayLines = useMemo(() => {
     if (rawLines.length === 0) return [];
+    if (settings.lineMode === 1) {
+      return [rawLines.join(' ')];
+    }
+    if (settings.lineMode === 2 || settings.lineMode === 3) {
+      return splitCueLines(formatLinesForMode(cue.text, settings.lineMode));
+    }
     if (rawLines.length === 1) {
       const single = rawLines[0];
       const singleFit = fitLinesFontVirtual(
@@ -107,7 +116,7 @@ export const BroadcastBanner: React.FC<BroadcastBannerProps> = ({
         baseVirtualSize,
         mainAvailVirtualW,
         fontFamily,
-        settings.fontWeight,
+        effectiveMainWeight,
         settings.letterSpacing,
         20
       );
@@ -120,11 +129,13 @@ export const BroadcastBanner: React.FC<BroadcastBannerProps> = ({
     return rawLines.slice(0, 4);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
+    cue.text,
     rawLines,
+    settings.lineMode,
     baseVirtualSize,
     mainAvailVirtualW,
     fontFamily,
-    settings.fontWeight,
+    effectiveMainWeight,
     settings.letterSpacing,
     fontsLoadedTick,
   ]);
@@ -152,7 +163,7 @@ export const BroadcastBanner: React.FC<BroadcastBannerProps> = ({
       multiLineCap,
       mainAvailVirtualW,
       fontFamily,
-      settings.fontWeight,
+      effectiveMainWeight,
       settings.letterSpacing,
       26
     );
@@ -163,7 +174,7 @@ export const BroadcastBanner: React.FC<BroadcastBannerProps> = ({
     baseVirtualSize,
     mainAvailVirtualW,
     fontFamily,
-    settings.fontWeight,
+    effectiveMainWeight,
     settings.letterSpacing,
     fontsLoadedTick,
   ]);
@@ -324,7 +335,7 @@ export const BroadcastBanner: React.FC<BroadcastBannerProps> = ({
 
   const mainTextStyle: React.CSSProperties = {
     fontFamily,
-    fontWeight: settings.fontWeight,
+    fontWeight: effectiveMainWeight,
     fontSize: `${mainFontPx}px`,
     lineHeight: mainLineHeight,
     color: settings.bannerMainText,
@@ -465,14 +476,13 @@ export const BroadcastBanner: React.FC<BroadcastBannerProps> = ({
           </div>
         </div>
 
-        {/* TIER 3: NEXT LYRIC PREVIEW RIBBON (sleek angled tab tucked below main bar) */}
-        {settings.bannerShowNextBar && (
+        {/* TIER 3: NEXT LYRIC PREVIEW RIBBON (sleek angled tab tucked below main bar; hides cleanly on last cue) */}
+        {settings.bannerShowNextBar && nextText && (
           <div
             className="relative z-20 inline-flex max-w-[78%] transition-opacity duration-300"
             style={{
               marginTop: `-${nextOverlap}px`,
               marginLeft: `${Math.max(10, leftPad * 0.2)}px`,
-              opacity: nextText ? 1 : 0.3,
               filter: settings.bannerShadow
                 ? `drop-shadow(0 ${Math.max(2, 6 * scale)}px ${Math.max(4, 14 * scale)}px rgba(0,0,0,0.48))`
                 : undefined,
@@ -483,7 +493,7 @@ export const BroadcastBanner: React.FC<BroadcastBannerProps> = ({
               style={{
                 backgroundColor: settings.bannerNextBg,
                 height: `${nextBarHeight}px`,
-                minWidth: nextText ? '32%' : '22%',
+                minWidth: '32%',
                 paddingLeft: `${Math.max(14, leftPad * 0.62)}px`,
                 paddingRight: `${Math.max(24, nextBarHeight * 1.35)}px`,
                 clipPath: `polygon(0 0, 100% 0, calc(100% - ${Math.round(nextBarHeight * 0.58)}px) 100%, 0 100%)`,
@@ -504,7 +514,7 @@ export const BroadcastBanner: React.FC<BroadcastBannerProps> = ({
                   backfaceVisibility: 'hidden',
                 }}
               >
-                {nextText || ' '}
+                {nextText}
               </span>
             </div>
           </div>

@@ -87,8 +87,12 @@ export const AdminPage: React.FC = () => {
   useEffect(() => {
     document.title = 'AFMLyrics — Admin Console';
     const sync = new PresentationSync({
-      onState: (next) => {
-        setPresentation((prev) => (next.revision >= prev.revision ? next : prev));
+      onState: (next, authoritative) => {
+        setPresentation((prev) =>
+          authoritative || next.bootId !== prev.bootId || next.revision >= prev.revision
+            ? next
+            : prev
+        );
       },
       onModeChange: (mode) => setSyncMode(mode),
     });
@@ -237,9 +241,10 @@ export const AdminPage: React.FC = () => {
     [updateSettings]
   );
 
-  // Persist user's chosen format mode on the song
+  // Persist user's chosen format mode on the song AND explicitly resync active cue once
   const changeFormatMode = useCallback(
     (nextMode: FormatMode, nextCustomLines?: number) => {
+      const effectiveCustom = nextCustomLines ?? customLines;
       setFormatMode(nextMode);
       if (nextCustomLines !== undefined) setCustomLines(nextCustomLines);
       if (!selectedSong) return;
@@ -249,14 +254,31 @@ export const AdminPage: React.FC = () => {
           ? {
               ...s,
               preferredFormat: nextMode,
-              customLinesPerSlide: nextCustomLines ?? customLines,
+              customLinesPerSlide: effectiveCustom,
             }
           : s
       );
       setSongs(updatedSongs);
       saveSongs(updatedSongs);
+
+      // If this song is currently live, cleanly remap the live cue & next lyric ONCE
+      const active = stateRef.current.activeCue;
+      if (active && active.songId === selectedSong.id) {
+        const nextCues = buildCues(selectedSong.lyrics, nextMode, effectiveCustom);
+        if (nextCues.length > 0) {
+          const firstLine = (active.text || '').split('\n')[0]?.trim() || '';
+          let matchIdx = nextCues.findIndex((c) => c.id === active.cueId);
+          if (matchIdx < 0 && firstLine) {
+            matchIdx = nextCues.findIndex((c) => c.text.includes(firstLine));
+          }
+          if (matchIdx < 0) {
+            matchIdx = Math.min(active.cueIndex, nextCues.length - 1);
+          }
+          sendCueLive(selectedSong, matchIdx, nextCues);
+        }
+      }
     },
-    [selectedSong, songs, customLines]
+    [selectedSong, songs, customLines, sendCueLive]
   );
 
   const toggleLive = useCallback(() => {
@@ -283,35 +305,8 @@ export const AdminPage: React.FC = () => {
   const activeCueIndex = useMemo(() => {
     if (!selectedSong || !presentation.activeCue) return -1;
     if (presentation.activeCue.songId !== selectedSong.id) return -1;
-    const byId = cues.findIndex((c) => c.id === presentation.activeCue?.cueId);
-    if (byId >= 0) return byId;
-    return presentation.activeCue.cueIndex < cues.length
-      ? presentation.activeCue.cueIndex
-      : -1;
+    return cues.findIndex((c) => c.id === presentation.activeCue?.cueId);
   }, [selectedSong, presentation.activeCue, cues]);
-
-  // Keep nextText synced if user switches format mode (Section / 1 Line / 2 Lines) while a song is live
-  useEffect(() => {
-    if (!selectedSong || activeCueIndex < 0 || !presentation.activeCue) return;
-    if (presentation.activeCue.songId !== selectedSong.id) return;
-    const expectedNext = activeCueIndex + 1 < cues.length ? cues[activeCueIndex + 1] : null;
-    const expectedNextText = expectedNext ? expectedNext.text : null;
-    if ((presentation.activeCue.nextText ?? null) !== expectedNextText) {
-      broadcastState((prev) =>
-        prev.activeCue
-          ? {
-              ...prev,
-              activeCue: {
-                ...prev.activeCue,
-                nextText: expectedNextText,
-                nextSectionLabel: expectedNext ? expectedNext.sectionLabel : null,
-                totalCues: cues.length,
-              },
-            }
-          : prev
-      );
-    }
-  }, [selectedSong, cues, activeCueIndex, presentation.activeCue, broadcastState]);
 
   // Keep active cue scrolled into view
   useEffect(() => {

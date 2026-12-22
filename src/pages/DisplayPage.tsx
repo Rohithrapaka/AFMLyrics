@@ -20,8 +20,12 @@ export const DisplayPage: React.FC = () => {
   useEffect(() => {
     document.title = 'AFMLyrics — Display';
     const sync = new PresentationSync({
-      onState: (next) => {
-        setState((prev) => (next.revision >= prev.revision ? next : prev));
+      onState: (next, authoritative) => {
+        setState((prev) =>
+          authoritative || next.bootId !== prev.bootId || next.revision >= prev.revision
+            ? next
+            : prev
+        );
       },
     });
     syncRef.current = sync;

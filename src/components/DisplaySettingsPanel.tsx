@@ -202,6 +202,18 @@ export const DisplaySettingsPanel: React.FC<DisplaySettingsPanelProps> = ({
                   </option>
                 ))}
               </select>
+              {activeFontPreset?.category === 'Telugu' &&
+                !['Noto Sans Telugu', 'Noto Serif Telugu', 'Baloo Tammudu 2'].includes(
+                  settings.fontFamily
+                ) &&
+                settings.fontWeight !== 400 && (
+                  <p className="text-[10px] leading-snug text-amber-400/90">
+                    {settings.fontFamily} ships in Regular (400) only. Pick{' '}
+                    <span className="font-semibold">Noto Sans Telugu</span>,{' '}
+                    <span className="font-semibold">Noto Serif Telugu</span>, or{' '}
+                    <span className="font-semibold">Baloo Tammudu 2</span> for true Bold weights.
+                  </p>
+                )}
             </div>
 
             <ColorInput

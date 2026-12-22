@@ -120,6 +120,7 @@ export interface LiveCuePayload {
 }
 
 export interface PresentationState {
+  bootId?: string;
   isLive: boolean;
   activeCue: LiveCuePayload | null;
   settings: DisplaySettings;

@@ -99,7 +99,7 @@ export function buildCues(
     if (mode === 'grouped') {
       counter += 1;
       cues.push({
-        id: `cue-${sectionIndex}-${counter}`,
+        id: `cue-grouped-${sectionIndex}-${counter}`,
         sectionLabel: section.label,
         sectionIndex,
         lines: section.lines,
@@ -115,7 +115,7 @@ export function buildCues(
       const slice = section.lines.slice(i, i + chunkSize);
       counter += 1;
       cues.push({
-        id: `cue-${sectionIndex}-${counter}`,
+        id: `cue-${mode}${mode === 'custom' ? chunkSize : ''}-${sectionIndex}-${counter}`,
         sectionLabel: section.label,
         sectionIndex,
         lines: slice,
