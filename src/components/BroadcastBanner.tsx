@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DisplaySettings, LiveCuePayload } from '../types';
+import { measureTextPx, wrapBalancedLines } from '../lib/textMeasure';
 
 interface BroadcastBannerProps {
   cue: LiveCuePayload;
@@ -9,34 +10,51 @@ interface BroadcastBannerProps {
   outlineStyle: React.CSSProperties;
 }
 
-function flattenForRibbon(text: string | null | undefined): string {
-  if (!text) return '';
-  return text.replace(/\n+/g, '  ·  ').replace(/\s{3,}/g, '  ·  ').trim();
+function splitCueLines(text: string | null | undefined): string[] {
+  if (!text) return [];
+  return text
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
 }
 
-function computeFitFontPx(
-  text: string,
-  baseVirtualPx: number,
-  boxWidthPct: number,
-  scale: number,
-  maxFactor = 1,
-  minVirtualPx = 22
+function getNextPreviewText(text: string | null | undefined): string {
+  const lines = splitCueLines(text);
+  if (lines.length === 0) return '';
+  // Keep the Next Lyric preview ribbon sleek & readable with the upcoming opening line
+  return lines[0];
+}
+
+function fitLinesFontVirtual(
+  lines: string[],
+  targetVirtualPx: number,
+  availVirtualW: number,
+  fontFamily: string,
+  fontWeight: number,
+  letterSpacingVirtual: number,
+  minVirtualPx: number
 ): number {
-  const virtualPx = baseVirtualPx * maxFactor;
-  if (!text) return virtualPx * scale;
-  const hasTelugu = /[\u0C00-\u0C7F]/.test(text);
-  const availVirtualW = Math.max(420, (boxWidthPct / 100) * 1920 * 0.8);
-  const charFactor = hasTelugu ? 0.66 : 0.56;
-  const estPx = availVirtualW / Math.max(text.length * charFactor, 1);
-  return Math.max(minVirtualPx, Math.min(virtualPx, estPx)) * scale;
+  if (lines.length === 0 || availVirtualW <= 80) return targetVirtualPx;
+  const maxWidth = Math.max(
+    ...lines.map((line) =>
+      measureTextPx(line, targetVirtualPx, fontFamily, fontWeight, letterSpacingVirtual)
+    ),
+    1
+  );
+  if (maxWidth <= availVirtualW) return targetVirtualPx;
+  const scaled = (targetVirtualPx * availVirtualW * 0.96) / maxWidth;
+  return Math.max(minVirtualPx, Math.min(targetVirtualPx, scaled));
 }
 
 /**
  * 3-Tier Lower-Third Broadcast Banner modeled after the user's reference:
- *  - Tier 1 (Top angled tab):    Song Name  (stays completely fixed while lyrics advance)
- *  - Tier 2 (Main rounded bar):  Current Lyric (flips out & disappears on advance)
- *  - Tier 3 (Bottom angled tab): Next Lyric (flips up, resizes & glides into Tier 2 while new Tier 3 flips in)
+ *  - Tier 1 (Top angled tab):    Song Name  (subtle, stays completely fixed while lyrics advance)
+ *  - Tier 2 (Main rounded bar):  Current Lyric (tall, bold, dominant; flips out & disappears on advance)
+ *  - Tier 3 (Bottom angled tab): Next Lyric preview (subtle, flips up, resizes & glides into Tier 2)
  *  - Left decorative pointed triangle accent (customizable color / toggleable)
+ *
+ * Uses true Canvas text measurement so Telugu conjuncts / ottulu render BIG, BOLD, and crystal clear.
  */
 export const BroadcastBanner: React.FC<BroadcastBannerProps> = ({
   cue,
@@ -45,19 +63,158 @@ export const BroadcastBanner: React.FC<BroadcastBannerProps> = ({
   textShadow,
   outlineStyle,
 }) => {
-  const currentText = useMemo(() => flattenForRibbon(cue.text), [cue.text]);
-  const nextText = useMemo(() => flattenForRibbon(cue.nextText), [cue.nextText]);
+  // Re-measure cleanly once Google Fonts finish loading Telugu webfonts
+  const [fontsLoadedTick, setFontsLoadedTick] = useState(0);
+  useEffect(() => {
+    let active = true;
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        if (active) setFontsLoadedTick((n) => n + 1);
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [settings.fontFamily, settings.fontWeight]);
+
+  const fontFamily = `"${settings.fontFamily}", "Noto Sans Telugu", "Inter", sans-serif`;
+  const hasTelugu = useMemo(
+    () => /[\u0C00-\u0C7F]/.test(`${cue.text} ${cue.nextText ?? ''} ${cue.songTitle}`),
+    [cue.text, cue.nextText, cue.songTitle]
+  );
+
+  const rawLines = useMemo(() => splitCueLines(cue.text), [cue.text]);
+  const nextText = useMemo(() => getNextPreviewText(cue.nextText), [cue.nextText]);
   const songTitle = cue.songTitle || '';
+
+  // Estimate available horizontal width for text inside the virtual 1920px canvas
+  const baseVirtualSize = Math.max(36, Math.min(130, settings.fontSize));
+  const boxVirtualW = Math.max(520, (settings.boxWidth / 100) * 1920);
+  const accentVirtualReserve = settings.bannerShowAccent ? baseVirtualSize * 1.65 : 44;
+  const rightVirtualReserve = 72;
+  const mainAvailVirtualW = Math.max(360, boxVirtualW - accentVirtualReserve - rightVirtualReserve);
+
+  // Pick crisp, legible line layout for Tier 2 (Current Lyric):
+  // - 1 short line stays 1 bold dominant line (like "Way maker, miracle worker")
+  // - 1 very long line auto-wraps onto 2 balanced large lines instead of shrinking tiny
+  // - 2-4 line grouped sections keep their natural line breaks (max 4, comfortable for Telugu!)
+  const displayLines = useMemo(() => {
+    if (rawLines.length === 0) return [];
+    if (rawLines.length === 1) {
+      const single = rawLines[0];
+      const singleFit = fitLinesFontVirtual(
+        [single],
+        baseVirtualSize,
+        mainAvailVirtualW,
+        fontFamily,
+        settings.fontWeight,
+        settings.letterSpacing,
+        20
+      );
+      if (singleFit < baseVirtualSize * 0.72 && single.includes(' ')) {
+        return wrapBalancedLines(single, 2);
+      }
+      return [single];
+    }
+    // Multi-line cue (e.g. grouped Pallavi / Charanam): keep natural line structure
+    return rawLines.slice(0, 4);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    rawLines,
+    baseVirtualSize,
+    mainAvailVirtualW,
+    fontFamily,
+    settings.fontWeight,
+    settings.letterSpacing,
+    fontsLoadedTick,
+  ]);
+
+  const currentKeyText = displayLines.join('\n');
+
+  // Visual line-height tailored for Telugu vowel signs / ottulu vs Latin
+  const mainLineHeight = hasTelugu ? 1.32 : 1.18;
+  const lineCount = Math.max(1, displayLines.length);
+
+  // Compute dominant font size for Tier 2 using true Canvas measurement
+  const mainVirtualFontPx = useMemo(() => {
+    // Give multi-line grouped cues a healthy readable target without overflowing vertically
+    const multiLineCap =
+      lineCount === 1
+        ? baseVirtualSize
+        : lineCount === 2
+        ? Math.min(baseVirtualSize, 58)
+        : lineCount === 3
+        ? Math.min(baseVirtualSize, 46)
+        : Math.min(baseVirtualSize, 40);
+
+    return fitLinesFontVirtual(
+      displayLines,
+      multiLineCap,
+      mainAvailVirtualW,
+      fontFamily,
+      settings.fontWeight,
+      settings.letterSpacing,
+      26
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    displayLines,
+    lineCount,
+    baseVirtualSize,
+    mainAvailVirtualW,
+    fontFamily,
+    settings.fontWeight,
+    settings.letterSpacing,
+    fontsLoadedTick,
+  ]);
+
+  // Enforce strict visual hierarchy: Title & Next Lyric stay clearly subordinate to Main Lyric!
+  const titleAvailVirtualW = Math.max(240, boxVirtualW * 0.62 - accentVirtualReserve * 0.55);
+  const topTargetVirtual = Math.min(28, mainVirtualFontPx * 0.42);
+  const topVirtualFontPx = useMemo(() => {
+    return fitLinesFontVirtual(
+      songTitle ? [songTitle] : [],
+      topTargetVirtual,
+      titleAvailVirtualW,
+      fontFamily,
+      600,
+      0,
+      16
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [songTitle, topTargetVirtual, titleAvailVirtualW, fontFamily, fontsLoadedTick]);
+
+  const nextAvailVirtualW = Math.max(260, boxVirtualW * 0.72 - accentVirtualReserve * 0.65);
+  const nextTargetVirtual = Math.min(30, mainVirtualFontPx * 0.46);
+  const nextVirtualFontPx = useMemo(() => {
+    return fitLinesFontVirtual(
+      nextText ? [nextText] : [],
+      nextTargetVirtual,
+      nextAvailVirtualW,
+      fontFamily,
+      600,
+      settings.letterSpacing * 0.35,
+      16
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    nextText,
+    nextTargetVirtual,
+    nextAvailVirtualW,
+    fontFamily,
+    settings.letterSpacing,
+    fontsLoadedTick,
+  ]);
 
   // Track outgoing vs incoming transition whenever cue changes
   const prevCueRef = useRef<{
     key: string;
-    current: string;
+    currentLines: string[];
     next: string;
     songId: string;
   }>({
     key: `${cue.songId}-${cue.cueId}`,
-    current: currentText,
+    currentLines: displayLines,
     next: nextText,
     songId: cue.songId,
   });
@@ -65,14 +222,12 @@ export const BroadcastBanner: React.FC<BroadcastBannerProps> = ({
   const [animSeq, setAnimSeq] = useState(0);
   const [transition, setTransition] = useState<{
     active: boolean;
-    outgoingCurrent: string;
-    promotedFromNext: string;
+    outgoingLines: string[];
     outgoingNext: string;
     songChanged: boolean;
   }>({
     active: false,
-    outgoingCurrent: '',
-    promotedFromNext: '',
+    outgoingLines: [],
     outgoingNext: '',
     songChanged: false,
   });
@@ -85,15 +240,9 @@ export const BroadcastBanner: React.FC<BroadcastBannerProps> = ({
     const prev = prevCueRef.current;
 
     if (prev.key !== newKey) {
-      const wasPromoted =
-        Boolean(prev.next) &&
-        prev.next === currentText &&
-        prev.songId === cue.songId;
-
       setTransition({
         active: true,
-        outgoingCurrent: prev.current,
-        promotedFromNext: wasPromoted ? prev.next : currentText,
+        outgoingLines: prev.currentLines,
         outgoingNext: prev.next,
         songChanged: prev.songId !== cue.songId,
       });
@@ -106,15 +255,18 @@ export const BroadcastBanner: React.FC<BroadcastBannerProps> = ({
 
       prevCueRef.current = {
         key: newKey,
-        current: currentText,
+        currentLines: displayLines,
         next: nextText,
         songId: cue.songId,
       };
-    } else if (prev.next !== nextText) {
-      // Same cue, e.g. user changed format mode so next lyric updated
-      prevCueRef.current = { ...prev, next: nextText };
+    } else {
+      prevCueRef.current = {
+        ...prev,
+        currentLines: displayLines,
+        next: nextText,
+      };
     }
-  }, [cue.songId, cue.cueId, currentText, nextText, duration]);
+  }, [cue.songId, cue.cueId, currentKeyText, displayLines, nextText, duration]);
 
   useEffect(() => {
     return () => {
@@ -122,35 +274,33 @@ export const BroadcastBanner: React.FC<BroadcastBannerProps> = ({
     };
   }, []);
 
-  // Scaled geometry derived from virtual 1920x1080 canvas + user fontSize slider
-  const mainBarHeight = Math.max(26, settings.fontSize * 1.62) * scale;
-  const topBarHeight = Math.max(16, mainBarHeight * 0.48);
-  const nextBarHeight = Math.max(16, mainBarHeight * 0.48);
-  const topOverlap = topBarHeight * 0.2;
-  const nextOverlap = nextBarHeight * 0.22;
-  const accentSize = mainBarHeight * 0.96;
-  const leftPad = (settings.bannerShowAccent ? accentSize * 1.18 : 28 * scale) + 18 * scale;
-  const rightPad = Math.max(16, 48 * scale);
+  // Scaled pixel geometry: Tier 2 (Current Lyric) ALWAYS visually dominates Tiers 1 & 3
+  const mainFontPx = mainVirtualFontPx * scale;
+  const topFontPx = topVirtualFontPx * scale;
+  const nextFontPx = nextVirtualFontPx * scale;
 
-  const topFontPx = computeFitFontPx(songTitle, settings.fontSize, settings.boxWidth, scale, 0.4, 15);
-  const mainFontPx = computeFitFontPx(currentText, settings.fontSize, settings.boxWidth, scale, 0.88, 22);
-  const nextFontPx = computeFitFontPx(
-    nextText || ' ',
-    settings.fontSize,
-    settings.boxWidth,
-    scale,
-    0.38,
-    14
-  );
+  const mainPadY = Math.max(8, (hasTelugu ? 22 : 18) * scale);
+  const mainContentHeight = mainFontPx * mainLineHeight * lineCount;
+  const minMainBarHeight = Math.max(38, mainVirtualFontPx * 1.72) * scale;
+  const mainBarHeight = Math.max(minMainBarHeight, mainContentHeight + mainPadY * 2);
 
-  // Subtle shadow on the ribbons themselves for depth over live camera feeds
+  // Slimmer, quieter top & bottom ribbons so eye locks onto the main middle lyric
+  const topBarHeight = Math.max(16, topFontPx * (hasTelugu ? 1.85 : 1.72));
+  const nextBarHeight = Math.max(16, nextFontPx * (hasTelugu ? 1.85 : 1.72));
+  const topOverlap = Math.max(2, topBarHeight * 0.14);
+  const nextOverlap = Math.max(2, nextBarHeight * 0.14);
+
+  // Triangle accent sized harmoniously to the core bar height, cleanly centered inside Tier 2
+  const accentSize = Math.min(mainBarHeight * 0.72, Math.max(24, baseVirtualSize * 1.15) * scale);
+  const leftPad = (settings.bannerShowAccent ? accentSize * 1.08 + 16 * scale : 28 * scale) + 14 * scale;
+  const rightPad = Math.max(18, 52 * scale);
+
   const barShadow = settings.bannerShadow
     ? `0 ${Math.max(3, 10 * scale)}px ${Math.max(8, 28 * scale)}px rgba(0, 0, 0, 0.58)`
     : 'none';
 
   const animStyle = settings.bannerAnimStyle;
 
-  // CSS animation names based on selected style
   const outAnim =
     animStyle === 'flip'
       ? `bannerFlipOut ${duration}ms cubic-bezier(0.4, 0, 0.2, 1) forwards`
@@ -172,17 +322,17 @@ export const BroadcastBanner: React.FC<BroadcastBannerProps> = ({
       ? `bannerNextSlideIn ${duration}ms cubic-bezier(0.22, 1, 0.36, 1) both`
       : `bannerNextFadeIn ${duration}ms ease both`;
 
-  const fontFamily = `"${settings.fontFamily}", "Noto Sans Telugu", "Inter", sans-serif`;
-
   const mainTextStyle: React.CSSProperties = {
     fontFamily,
     fontWeight: settings.fontWeight,
     fontSize: `${mainFontPx}px`,
+    lineHeight: mainLineHeight,
     color: settings.bannerMainText,
     letterSpacing: `${settings.letterSpacing * scale}px`,
     wordSpacing: `${settings.wordSpacing * scale}px`,
     textTransform: settings.uppercase ? 'uppercase' : 'none',
     textShadow: textShadow || 'none',
+    textAlign: settings.textAlign,
     ...outlineStyle,
   };
 
@@ -194,23 +344,22 @@ export const BroadcastBanner: React.FC<BroadcastBannerProps> = ({
         transformStyle: 'preserve-3d',
       }}
     >
-      {/* Dynamic CSS custom property so the promoted Next->Current text glides exact vertical distance */}
       <div
         className="relative flex w-full flex-col items-start"
         style={
           {
-            '--promote-y': `${mainBarHeight * 0.72}px`,
-            '--promote-scale': '0.58',
+            '--promote-y': `${mainBarHeight * 0.62}px`,
+            '--promote-scale': '0.52',
           } as React.CSSProperties
         }
       >
-        {/* TIER 1: SONG NAME (stays rock-solid steady while lyrics advance) */}
+        {/* TIER 1: SONG NAME (subtle slim angled tab — stays fixed while lyrics advance) */}
         <div
-          className="relative z-20 inline-flex max-w-[76%]"
+          className="relative z-20 inline-flex max-w-[68%]"
           style={{
             marginBottom: `-${topOverlap}px`,
             filter: settings.bannerShadow
-              ? `drop-shadow(0 ${Math.max(2, 6 * scale)}px ${Math.max(4, 14 * scale)}px rgba(0,0,0,0.48))`
+              ? `drop-shadow(0 ${Math.max(2, 5 * scale)}px ${Math.max(3, 12 * scale)}px rgba(0,0,0,0.45))`
               : undefined,
           }}
         >
@@ -219,18 +368,20 @@ export const BroadcastBanner: React.FC<BroadcastBannerProps> = ({
             style={{
               backgroundColor: settings.bannerTopBg,
               height: `${topBarHeight}px`,
-              paddingLeft: `${Math.max(12, leftPad * 0.65)}px`,
-              paddingRight: `${Math.max(22, topBarHeight * 1.15)}px`,
-              clipPath: `polygon(0 0, calc(100% - ${Math.round(topBarHeight * 0.62)}px) 0, 100% 100%, 0 100%)`,
+              paddingLeft: `${Math.max(12, leftPad * 0.56)}px`,
+              paddingRight: `${Math.max(20, topBarHeight * 1.15)}px`,
+              clipPath: `polygon(0 0, calc(100% - ${Math.round(topBarHeight * 0.58)}px) 0, 100% 100%, 0 100%)`,
             }}
           >
             <span
               key={cue.songId}
-              className="truncate whitespace-nowrap font-bold tracking-wide"
+              className="truncate whitespace-nowrap font-semibold tracking-wide"
               style={{
                 fontFamily,
                 fontSize: `${topFontPx}px`,
+                lineHeight: 1.25,
                 color: settings.bannerTopText,
+                opacity: 0.9,
                 animation: transition.songChanged
                   ? `bannerFadeIn ${Math.round(duration * 0.6)}ms ease both`
                   : undefined,
@@ -241,29 +392,31 @@ export const BroadcastBanner: React.FC<BroadcastBannerProps> = ({
           </div>
         </div>
 
-        {/* TIER 2: MAIN CURRENT LYRIC BAR (wide crimson-to-black gradient with rounded right end) */}
+        {/* TIER 2: MAIN CURRENT LYRIC BAR (tall, bold, commanding centerpiece) */}
         <div
           className="relative z-10 flex w-full items-center overflow-hidden"
           style={{
-            height: `${mainBarHeight}px`,
-            borderTopRightRadius: `${mainBarHeight * 0.42}px`,
-            borderBottomRightRadius: `${mainBarHeight * 0.42}px`,
-            backgroundImage: `linear-gradient(90deg, ${settings.bannerMainStart} 0%, ${settings.bannerMainEnd} 78%, ${settings.bannerMainEnd} 100%)`,
-            boxShadow: barShadow,
+            minHeight: `${mainBarHeight}px`,
+            paddingTop: `${mainPadY}px`,
+            paddingBottom: `${mainPadY}px`,
             paddingLeft: `${leftPad}px`,
             paddingRight: `${rightPad}px`,
+            borderTopRightRadius: `${Math.min(mainBarHeight * 0.44, 68 * scale)}px`,
+            borderBottomRightRadius: `${Math.min(mainBarHeight * 0.44, 68 * scale)}px`,
+            backgroundImage: `linear-gradient(90deg, ${settings.bannerMainStart} 0%, ${settings.bannerMainEnd} 82%, ${settings.bannerMainEnd} 100%)`,
+            boxShadow: barShadow,
             perspective: '900px',
           }}
         >
           {/* Outgoing current lyric: flips out & disappears */}
-          {transition.active && transition.outgoingCurrent && (
+          {transition.active && transition.outgoingLines.length > 0 && (
             <div
               key={`out-${animSeq}`}
-              className="pointer-events-none absolute inset-y-0 right-0 flex items-center truncate whitespace-nowrap"
+              className="pointer-events-none absolute inset-y-0 flex flex-col justify-center"
               style={{
                 left: `${leftPad}px`,
                 right: `${rightPad}px`,
-                justifyContent:
+                alignItems:
                   settings.textAlign === 'center'
                     ? 'center'
                     : settings.textAlign === 'right'
@@ -274,16 +427,20 @@ export const BroadcastBanner: React.FC<BroadcastBannerProps> = ({
                 backfaceVisibility: 'hidden',
               }}
             >
-              {transition.outgoingCurrent}
+              {transition.outgoingLines.map((line, i) => (
+                <div key={i} className="w-full">
+                  {line}
+                </div>
+              ))}
             </div>
           )}
 
-          {/* Incoming current lyric (promoted from Tier 3: flips up, resizes & settles in Tier 2) */}
+          {/* Incoming current lyric (promoted from Tier 3: flips up, resizes & dominates Tier 2) */}
           <div
             key={`in-${animSeq}-${cue.cueId}`}
-            className="flex w-full items-center truncate whitespace-nowrap"
+            className="flex w-full flex-col justify-center"
             style={{
-              justifyContent:
+              alignItems:
                 settings.textAlign === 'center'
                   ? 'center'
                   : settings.textAlign === 'right'
@@ -300,20 +457,24 @@ export const BroadcastBanner: React.FC<BroadcastBannerProps> = ({
                   : 'left center',
             }}
           >
-            {currentText}
+            {displayLines.map((line, i) => (
+              <div key={i} className="w-full">
+                {line}
+              </div>
+            ))}
           </div>
         </div>
 
-        {/* TIER 3: NEXT LYRIC PREVIEW RIBBON (angled right edge tucked beneath main bar) */}
+        {/* TIER 3: NEXT LYRIC PREVIEW RIBBON (sleek angled tab tucked below main bar) */}
         {settings.bannerShowNextBar && (
           <div
-            className="relative z-20 inline-flex max-w-[84%] transition-opacity duration-300"
+            className="relative z-20 inline-flex max-w-[78%] transition-opacity duration-300"
             style={{
               marginTop: `-${nextOverlap}px`,
-              marginLeft: `${Math.max(10, leftPad * 0.25)}px`,
-              opacity: nextText ? 1 : 0.35,
+              marginLeft: `${Math.max(10, leftPad * 0.2)}px`,
+              opacity: nextText ? 1 : 0.3,
               filter: settings.bannerShadow
-                ? `drop-shadow(0 ${Math.max(2, 7 * scale)}px ${Math.max(5, 16 * scale)}px rgba(0,0,0,0.52))`
+                ? `drop-shadow(0 ${Math.max(2, 6 * scale)}px ${Math.max(4, 14 * scale)}px rgba(0,0,0,0.48))`
                 : undefined,
             }}
           >
@@ -322,22 +483,23 @@ export const BroadcastBanner: React.FC<BroadcastBannerProps> = ({
               style={{
                 backgroundColor: settings.bannerNextBg,
                 height: `${nextBarHeight}px`,
-                minWidth: nextText ? '38%' : '26%',
-                paddingLeft: `${Math.max(14, leftPad * 0.72)}px`,
-                paddingRight: `${Math.max(28, nextBarHeight * 1.45)}px`,
-                clipPath: `polygon(0 0, 100% 0, calc(100% - ${Math.round(nextBarHeight * 0.62)}px) 100%, 0 100%)`,
+                minWidth: nextText ? '32%' : '22%',
+                paddingLeft: `${Math.max(14, leftPad * 0.62)}px`,
+                paddingRight: `${Math.max(24, nextBarHeight * 1.35)}px`,
+                clipPath: `polygon(0 0, 100% 0, calc(100% - ${Math.round(nextBarHeight * 0.58)}px) 100%, 0 100%)`,
                 perspective: '800px',
               }}
             >
-              {/* New Next lyric flips in smoothly */}
               <span
                 key={`next-${animSeq}-${nextText}`}
                 className="truncate whitespace-nowrap font-semibold"
                 style={{
                   fontFamily,
                   fontSize: `${nextFontPx}px`,
+                  lineHeight: 1.25,
                   color: settings.bannerNextText,
-                  letterSpacing: `${settings.letterSpacing * 0.4 * scale}px`,
+                  opacity: 0.92,
+                  letterSpacing: `${settings.letterSpacing * 0.3 * scale}px`,
                   animation: transition.active ? nextInAnim : undefined,
                   backfaceVisibility: 'hidden',
                 }}
@@ -348,18 +510,18 @@ export const BroadcastBanner: React.FC<BroadcastBannerProps> = ({
           </div>
         )}
 
-        {/* Signature Left Pointed Triangle Accent (matches reference image 1) */}
+        {/* Signature Left Pointed Triangle Accent — cleanly centered on Tier 2 */}
         {settings.bannerShowAccent && (
           <div
             aria-hidden="true"
             className="pointer-events-none absolute z-30"
             style={{
-              left: `${Math.max(2, 10 * scale)}px`,
-              top: `${topBarHeight - topOverlap + mainBarHeight * 0.16}px`,
+              left: `${Math.max(4, 14 * scale)}px`,
+              top: `${topBarHeight - topOverlap + (mainBarHeight - accentSize) / 2}px`,
               width: `${accentSize}px`,
               height: `${accentSize}px`,
               filter: settings.bannerShadow
-                ? `drop-shadow(0 ${Math.max(2, 6 * scale)}px ${Math.max(4, 14 * scale)}px rgba(0,0,0,0.65))`
+                ? `drop-shadow(0 ${Math.max(2, 6 * scale)}px ${Math.max(4, 12 * scale)}px rgba(0,0,0,0.62))`
                 : undefined,
             }}
           >
@@ -370,10 +532,7 @@ export const BroadcastBanner: React.FC<BroadcastBannerProps> = ({
                   <stop offset="100%" stopColor={settings.bannerAccentColor} />
                 </linearGradient>
               </defs>
-              <polygon
-                points="4,8 92,50 4,92"
-                fill="url(#afmBannerTri)"
-              />
+              <polygon points="4,8 92,50 4,92" fill="url(#afmBannerTri)" />
             </svg>
           </div>
         )}

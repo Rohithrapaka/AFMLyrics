@@ -16,6 +16,7 @@ import {
 } from '../types';
 import { formatLinesForMode } from '../lib/lyricsParser';
 import { BroadcastBanner } from './BroadcastBanner';
+import { countVisualChars } from '../lib/textMeasure';
 
 function hexToRgba(hex: string, alpha: number): string {
   const clean = hex.replace('#', '');
@@ -117,7 +118,7 @@ export const DisplayStage: React.FC<DisplayStageProps> = ({
     if (!displayText) return base;
 
     const lines = displayText.split('\n');
-    const longestLineChars = Math.max(...lines.map((l) => l.length), 1);
+    const longestLineChars = Math.max(...lines.map((l) => countVisualChars(l)), 1);
     const lineCount = lines.length;
 
     if (!settings.autoScale && settings.lineMode !== 1) return base;
@@ -125,9 +126,9 @@ export const DisplayStage: React.FC<DisplayStageProps> = ({
     const boxVirtualWidth = (settings.boxWidth / 100) * 1920;
     const maxVirtualHeight = 1080 * 0.84;
 
-    // Approximate glyph width factor (Telugu glyphs tend to be slightly wider)
+    // Approximate glyph width factor using visual cluster count (not raw UTF-16 code units!)
     const hasTelugu = /[\u0C00-\u0C7F]/.test(displayText);
-    const avgCharWidthFactor = hasTelugu ? 0.68 : 0.56;
+    const avgCharWidthFactor = hasTelugu ? 0.64 : 0.56;
 
     const widthLimitedSize =
       boxVirtualWidth / Math.max(longestLineChars * avgCharWidthFactor, 1);
@@ -370,10 +371,10 @@ export const DisplayStage: React.FC<DisplayStageProps> = ({
   const resetLayout = () => {
     if (settings.displayMode === 'banner') {
       onSettingsChange?.({
-        boxX: 43,
-        boxY: 82,
-        boxWidth: 78,
-        fontSize: 56,
+        boxX: 46,
+        boxY: 80,
+        boxWidth: 86,
+        fontSize: 64,
         lineMode: 0,
       });
     } else {

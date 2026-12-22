@@ -217,10 +217,10 @@ export const AdminPage: React.FC = () => {
       if (nextMode === 'banner') {
         updateSettings({
           displayMode: 'banner',
-          boxX: 43,
-          boxY: 82,
-          boxWidth: 78,
-          fontSize: 56,
+          boxX: 46,
+          boxY: 80,
+          boxWidth: 86,
+          fontSize: 64,
           textAlign: 'left',
         });
       } else {
