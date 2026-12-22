@@ -22,14 +22,19 @@ export interface LyricCue {
   text: string;
 }
 
+export type DisplayMode = 'classic' | 'banner';
 export type TextAlign = 'left' | 'center' | 'right';
 export type FontWeight = 300 | 400 | 500 | 600 | 700 | 800;
 export type BackgroundType = 'solid' | 'gradient' | 'image' | 'transparent';
 export type GradientDirection = 'to bottom' | 'to right' | '135deg';
 export type TransitionType = 'fade' | 'slide-up' | 'crossfade' | 'none';
+export type BannerAnimStyle = 'flip' | 'slide' | 'fade';
 export type LineMode = 0 | 1 | 2 | 3; // 0 = auto wrap, 1/2/3 = target lines
 
 export interface DisplaySettings {
+  // Display Layout Mode
+  displayMode: DisplayMode;
+
   // Typography
   fontFamily: string;
   fontSize: number; // px at 1920x1080 virtual canvas
@@ -40,17 +45,44 @@ export interface DisplaySettings {
   letterSpacing: number; // px at 1920x1080
   wordSpacing: number; // px at 1920x1080
   textAlign: TextAlign;
+  uppercase: boolean;
+
+  // Text Drop Shadow (Drop Effect)
   dropShadow: boolean;
+  shadowColor: string;
+  shadowOffsetY: number; // px at 1920x1080
+  shadowBlur: number; // px at 1920x1080
+  shadowOpacity: number; // 0..1
+
+  // Text Glow Effect
+  textGlow: boolean;
+  glowColor: string;
+  glowIntensity: number; // px blur at 1920x1080
+
+  // Text Outline
   textOutline: boolean;
   outlineWidth: number;
   outlineColor: string;
-  uppercase: boolean;
 
-  // Optional metadata overlay
+  // Optional metadata overlay (Classic mode)
   showTitle: boolean;
   showSectionLabel: boolean;
   metaOpacity: number;
   metaSize: number; // 0 = auto
+
+  // Lower Third Broadcast Banner settings (Banner mode)
+  bannerTopBg: string;
+  bannerTopText: string;
+  bannerMainStart: string;
+  bannerMainEnd: string;
+  bannerMainText: string;
+  bannerNextBg: string;
+  bannerNextText: string;
+  bannerShowAccent: boolean;
+  bannerAccentColor: string;
+  bannerShadow: boolean;
+  bannerAnimStyle: BannerAnimStyle;
+  bannerShowNextBar: boolean;
 
   // Spatial layout (controlled from BOTH admin & direct manipulation on /display)
   boxX: number; // center X % (0..100)
@@ -83,6 +115,8 @@ export interface LiveCuePayload {
   sectionLabel: string | null;
   text: string;
   lines: string[];
+  nextText?: string | null;
+  nextSectionLabel?: string | null;
 }
 
 export interface PresentationState {
@@ -93,7 +127,84 @@ export interface PresentationState {
   updatedAt: number;
 }
 
+export const BANNER_THEMES = [
+  {
+    id: 'crimson',
+    name: 'Crimson TV',
+    bannerTopBg: '#c8c4d1',
+    bannerTopText: '#141418',
+    bannerMainStart: '#b8173c',
+    bannerMainEnd: '#080608',
+    bannerMainText: '#ffffff',
+    bannerNextBg: '#c4c0cc',
+    bannerNextText: '#1a1a22',
+    bannerAccentColor: '#9e1030',
+  },
+  {
+    id: 'royal',
+    name: 'Royal Blue',
+    bannerTopBg: '#e2e8f0',
+    bannerTopText: '#0f172a',
+    bannerMainStart: '#1d4ed8',
+    bannerMainEnd: '#090d1a',
+    bannerMainText: '#ffffff',
+    bannerNextBg: '#cbd5e1',
+    bannerNextText: '#0f172a',
+    bannerAccentColor: '#2563eb',
+  },
+  {
+    id: 'amber',
+    name: 'Worship Gold',
+    bannerTopBg: '#f5e6c8',
+    bannerTopText: '#1c1917',
+    bannerMainStart: '#b45309',
+    bannerMainEnd: '#09090b',
+    bannerMainText: '#ffffff',
+    bannerNextBg: '#e5d4b1',
+    bannerNextText: '#1c1917',
+    bannerAccentColor: '#d97706',
+  },
+  {
+    id: 'emerald',
+    name: 'Emerald Grace',
+    bannerTopBg: '#d1fae5',
+    bannerTopText: '#064e3b',
+    bannerMainStart: '#047857',
+    bannerMainEnd: '#06120e',
+    bannerMainText: '#ffffff',
+    bannerNextBg: '#cbd5e1',
+    bannerNextText: '#0f172a',
+    bannerAccentColor: '#059669',
+  },
+  {
+    id: 'purple',
+    name: 'Royal Violet',
+    bannerTopBg: '#ede9fe',
+    bannerTopText: '#2e1065',
+    bannerMainStart: '#6d28d9',
+    bannerMainEnd: '#0c0814',
+    bannerMainText: '#ffffff',
+    bannerNextBg: '#ddd6fe',
+    bannerNextText: '#1e1b4b',
+    bannerAccentColor: '#7c3aed',
+  },
+  {
+    id: 'midnight',
+    name: 'Obsidian Clean',
+    bannerTopBg: '#f4f4f5',
+    bannerTopText: '#09090b',
+    bannerMainStart: '#27272a',
+    bannerMainEnd: '#09090b',
+    bannerMainText: '#ffffff',
+    bannerNextBg: '#d4d4d8',
+    bannerNextText: '#18181b',
+    bannerAccentColor: '#f59e0b',
+  },
+] as const;
+
 export const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
+  displayMode: 'classic',
+
   fontFamily: 'Noto Sans Telugu',
   fontSize: 64,
   autoScale: true,
@@ -103,16 +214,39 @@ export const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
   letterSpacing: 0,
   wordSpacing: 0,
   textAlign: 'center',
+  uppercase: false,
+
   dropShadow: true,
+  shadowColor: '#000000',
+  shadowOffsetY: 5,
+  shadowBlur: 18,
+  shadowOpacity: 0.85,
+
+  textGlow: false,
+  glowColor: '#f59e0b',
+  glowIntensity: 18,
+
   textOutline: false,
   outlineWidth: 2,
   outlineColor: '#000000',
-  uppercase: false,
 
   showTitle: false,
   showSectionLabel: false,
   metaOpacity: 0.72,
   metaSize: 0,
+
+  bannerTopBg: '#c8c4d1',
+  bannerTopText: '#141418',
+  bannerMainStart: '#b8173c',
+  bannerMainEnd: '#080608',
+  bannerMainText: '#ffffff',
+  bannerNextBg: '#c4c0cc',
+  bannerNextText: '#1a1a22',
+  bannerShowAccent: true,
+  bannerAccentColor: '#9e1030',
+  bannerShadow: true,
+  bannerAnimStyle: 'flip',
+  bannerShowNextBar: true,
 
   boxX: 50,
   boxY: 50,
@@ -128,7 +262,7 @@ export const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
   bgImage: '',
 
   transitionType: 'fade',
-  transitionDuration: 420,
+  transitionDuration: 520,
 };
 
 export const DEFAULT_PRESENTATION_STATE: PresentationState = {

@@ -15,6 +15,25 @@ import {
   TextAlign,
 } from '../types';
 import { formatLinesForMode } from '../lib/lyricsParser';
+import { BroadcastBanner } from './BroadcastBanner';
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '');
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) {
+    return `rgba(0,0,0,${alpha})`;
+  }
+  const r = parseInt(full.slice(0, 2), 16);
+  const g = parseInt(full.slice(2, 4), 16);
+  const b = parseInt(full.slice(4, 6), 16);
+  return `rgba(${r},${g},${b},${Math.max(0, Math.min(1, alpha))})`;
+}
 
 interface DisplayStageProps {
   isLive: boolean;
@@ -273,17 +292,56 @@ export const DisplayStage: React.FC<DisplayStageProps> = ({
     settings.bgImage,
   ]);
 
-  // Text shadow & outline styles
+  // Unified text shadow & glow effects
   const textShadowStyle = useMemo(() => {
     const shadows: string[] = [];
     if (settings.dropShadow) {
-      const s1 = Math.max(2, 4 * scale);
-      const s2 = Math.max(4, 18 * scale);
-      shadows.push(`0 ${s1}px ${s2}px rgba(0,0,0,0.82)`);
-      shadows.push(`0 1px ${Math.max(2, 6 * scale)}px rgba(0,0,0,0.9)`);
+      const oy = Math.max(1, (settings.shadowOffsetY ?? 5) * scale);
+      const blur = Math.max(1, (settings.shadowBlur ?? 18) * scale);
+      const color = hexToRgba(
+        settings.shadowColor || '#000000',
+        settings.shadowOpacity ?? 0.85
+      );
+      shadows.push(`0 ${oy}px ${blur}px ${color}`);
+      shadows.push(
+        `0 ${Math.max(1, oy * 0.35)}px ${Math.max(1, blur * 0.3)}px ${hexToRgba(
+          settings.shadowColor || '#000000',
+          Math.min(1, (settings.shadowOpacity ?? 0.85) * 1.05)
+        )}`
+      );
+    }
+    if (settings.textGlow) {
+      const glowBlur = Math.max(3, (settings.glowIntensity ?? 18) * scale);
+      const gc = settings.glowColor || '#f59e0b';
+      shadows.push(`0 0 ${glowBlur * 0.5}px ${hexToRgba(gc, 0.95)}`);
+      shadows.push(`0 0 ${glowBlur}px ${hexToRgba(gc, 0.72)}`);
+      shadows.push(`0 0 ${glowBlur * 1.85}px ${hexToRgba(gc, 0.4)}`);
     }
     return shadows.length > 0 ? shadows.join(', ') : 'none';
-  }, [settings.dropShadow, scale]);
+  }, [
+    settings.dropShadow,
+    settings.shadowColor,
+    settings.shadowOffsetY,
+    settings.shadowBlur,
+    settings.shadowOpacity,
+    settings.textGlow,
+    settings.glowColor,
+    settings.glowIntensity,
+    scale,
+  ]);
+
+  const outlineCssStyle = useMemo<React.CSSProperties>(
+    () =>
+      settings.textOutline
+        ? {
+            WebkitTextStroke: `${Math.max(0.5, settings.outlineWidth * scale)}px ${
+              settings.outlineColor
+            }`,
+            paintOrder: 'stroke fill',
+          }
+        : {},
+    [settings.textOutline, settings.outlineWidth, settings.outlineColor, scale]
+  );
 
   const animationStyle = useMemo<React.CSSProperties>(() => {
     if (settings.transitionType === 'none' || settings.transitionDuration <= 0) {
@@ -310,13 +368,23 @@ export const DisplayStage: React.FC<DisplayStageProps> = ({
   };
 
   const resetLayout = () => {
-    onSettingsChange?.({
-      boxX: 50,
-      boxY: 50,
-      boxWidth: 86,
-      fontSize: 64,
-      lineMode: 0,
-    });
+    if (settings.displayMode === 'banner') {
+      onSettingsChange?.({
+        boxX: 43,
+        boxY: 82,
+        boxWidth: 78,
+        fontSize: 56,
+        lineMode: 0,
+      });
+    } else {
+      onSettingsChange?.({
+        boxX: 50,
+        boxY: 50,
+        boxWidth: 86,
+        fontSize: 64,
+        lineMode: 0,
+      });
+    }
   };
 
   const cueKey = activeCue
@@ -552,52 +620,61 @@ export const DisplayStage: React.FC<DisplayStageProps> = ({
           )}
 
           {/* Actual projected lyric content */}
-          <div
-            key={cueKey}
-            style={{
-              ...animationStyle,
-              fontFamily: `"${settings.fontFamily}", "Noto Sans Telugu", "Inter", sans-serif`,
-              color: settings.textColor,
-              fontWeight: settings.fontWeight,
-              fontSize: `${computedFontPx}px`,
-              lineHeight: settings.lineHeight,
-              letterSpacing: `${computedLetterSpacing}px`,
-              wordSpacing: `${computedWordSpacing}px`,
-              textTransform: settings.uppercase ? 'uppercase' : 'none',
-              textShadow: textShadowStyle,
-              WebkitTextStroke: settings.textOutline
-                ? `${Math.max(0.5, settings.outlineWidth * scale)}px ${settings.outlineColor}`
-                : undefined,
-              paintOrder: settings.textOutline ? 'stroke fill' : undefined,
-              whiteSpace: settings.lineMode === 1 ? 'nowrap' : 'pre-wrap',
-              overflowWrap: settings.lineMode === 1 ? 'normal' : 'break-word',
-            }}
-          >
-            {displayText}
-          </div>
+          {settings.displayMode === 'banner' && activeCue ? (
+            <BroadcastBanner
+              cue={activeCue}
+              settings={settings}
+              scale={scale}
+              textShadow={textShadowStyle}
+              outlineStyle={outlineCssStyle}
+            />
+          ) : (
+            <>
+              <div
+                key={cueKey}
+                style={{
+                  ...animationStyle,
+                  fontFamily: `"${settings.fontFamily}", "Noto Sans Telugu", "Inter", sans-serif`,
+                  color: settings.textColor,
+                  fontWeight: settings.fontWeight,
+                  fontSize: `${computedFontPx}px`,
+                  lineHeight: settings.lineHeight,
+                  letterSpacing: `${computedLetterSpacing}px`,
+                  wordSpacing: `${computedWordSpacing}px`,
+                  textTransform: settings.uppercase ? 'uppercase' : 'none',
+                  textShadow: textShadowStyle,
+                  ...outlineCssStyle,
+                  whiteSpace: settings.lineMode === 1 ? 'nowrap' : 'pre-wrap',
+                  overflowWrap: settings.lineMode === 1 ? 'normal' : 'break-word',
+                }}
+              >
+                {displayText}
+              </div>
 
-          {/* Optional song title / section label (OFF by default for ultra-clean display) */}
-          {(settings.showTitle || settings.showSectionLabel) && activeCue && (
-            <div
-              style={{
-                fontFamily: `"${settings.fontFamily}", "Inter", sans-serif`,
-                fontSize: `${metaSizePx}px`,
-                color: settings.textColor,
-                opacity: settings.metaOpacity,
-                marginTop: `${Math.max(6, 18 * scale)}px`,
-                textShadow: settings.dropShadow
-                  ? `0 2px ${Math.max(4, 10 * scale)}px rgba(0,0,0,0.85)`
-                  : 'none',
-              }}
-              className="font-medium tracking-wide"
-            >
-              {[
-                settings.showTitle ? activeCue.songTitle : null,
-                settings.showSectionLabel ? activeCue.sectionLabel : null,
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </div>
+              {/* Optional song title / section label (OFF by default for ultra-clean display) */}
+              {(settings.showTitle || settings.showSectionLabel) && activeCue && (
+                <div
+                  style={{
+                    fontFamily: `"${settings.fontFamily}", "Inter", sans-serif`,
+                    fontSize: `${metaSizePx}px`,
+                    color: settings.textColor,
+                    opacity: settings.metaOpacity,
+                    marginTop: `${Math.max(6, 18 * scale)}px`,
+                    textShadow: settings.dropShadow
+                      ? `0 2px ${Math.max(4, 10 * scale)}px rgba(0,0,0,0.85)`
+                      : 'none',
+                  }}
+                  className="font-medium tracking-wide"
+                >
+                  {[
+                    settings.showTitle ? activeCue.songTitle : null,
+                    settings.showSectionLabel ? activeCue.sectionLabel : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </div>
+              )}
+            </>
           )}
         </div>
       )}

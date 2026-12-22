@@ -10,7 +10,9 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  BANNER_THEMES,
   BackgroundType,
+  BannerAnimStyle,
   DisplaySettings,
   FontWeight,
   GradientDirection,
@@ -27,7 +29,7 @@ interface DisplaySettingsPanelProps {
   onChange: (patch: Partial<DisplaySettings>, throttle?: boolean) => void;
 }
 
-type SettingsTab = 'text' | 'layout' | 'bg' | 'anim';
+type SettingsTab = 'text' | 'banner' | 'layout' | 'bg' | 'anim';
 
 export const DisplaySettingsPanel: React.FC<DisplaySettingsPanelProps> = ({
   settings,
@@ -78,11 +80,12 @@ export const DisplaySettingsPanel: React.FC<DisplaySettingsPanelProps> = ({
         <h2 className="text-base font-semibold tracking-tight text-foreground">
           Display Settings
         </h2>
-        <div className="mt-3 grid grid-cols-4 gap-1 rounded-lg bg-background p-1 border border-border">
+        <div className="mt-3 grid grid-cols-5 gap-1 rounded-lg bg-background p-1 border border-border">
           {(
             [
               { id: 'text', label: 'Text' },
-              { id: 'layout', label: 'Layout' },
+              { id: 'banner', label: 'Banner' },
+              { id: 'layout', label: 'Pos' },
               { id: 'bg', label: 'Bg' },
               { id: 'anim', label: 'Anim' },
             ] as { id: SettingsTab; label: string }[]
@@ -268,11 +271,77 @@ export const DisplaySettingsPanel: React.FC<DisplaySettingsPanelProps> = ({
             </div>
 
             <div className="space-y-2.5 border-t border-border pt-4">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Text Effects
+              </div>
+
               <Switch
-                label="Drop Shadow"
+                label="Drop Shadow (Drop Effect)"
                 checked={settings.dropShadow}
                 onChange={(checked) => onChange({ dropShadow: checked })}
               />
+              {settings.dropShadow && (
+                <div className="space-y-3 border-l-2 border-primary/30 pl-3">
+                  <ColorInput
+                    label="Shadow Color"
+                    value={settings.shadowColor}
+                    onChange={(val) => onChange({ shadowColor: val })}
+                  />
+                  <Slider
+                    label="Drop Distance (Y)"
+                    value={settings.shadowOffsetY}
+                    min={0}
+                    max={24}
+                    step={1}
+                    displayValue={`${settings.shadowOffsetY}px`}
+                    onChange={(val) => onChange({ shadowOffsetY: val }, true)}
+                  />
+                  <Slider
+                    label="Shadow Softness (Blur)"
+                    value={settings.shadowBlur}
+                    min={0}
+                    max={40}
+                    step={1}
+                    displayValue={`${settings.shadowBlur}px`}
+                    onChange={(val) => onChange({ shadowBlur: val }, true)}
+                  />
+                  <Slider
+                    label="Shadow Opacity"
+                    value={settings.shadowOpacity}
+                    min={0.1}
+                    max={1}
+                    step={0.05}
+                    displayValue={`${Math.round(settings.shadowOpacity * 100)}%`}
+                    onChange={(val) => onChange({ shadowOpacity: val }, true)}
+                  />
+                </div>
+              )}
+
+              <Switch
+                label="Text Glow"
+                description="Soft luminous halo around lyrics"
+                checked={settings.textGlow}
+                onChange={(checked) => onChange({ textGlow: checked })}
+              />
+              {settings.textGlow && (
+                <div className="space-y-3 border-l-2 border-primary/30 pl-3">
+                  <ColorInput
+                    label="Glow Color"
+                    value={settings.glowColor}
+                    onChange={(val) => onChange({ glowColor: val })}
+                  />
+                  <Slider
+                    label="Glow Intensity"
+                    value={settings.glowIntensity}
+                    min={4}
+                    max={44}
+                    step={1}
+                    displayValue={`${settings.glowIntensity}px`}
+                    onChange={(val) => onChange({ glowIntensity: val }, true)}
+                  />
+                </div>
+              )}
+
               <Switch
                 label="Text Outline"
                 checked={settings.textOutline}
@@ -296,6 +365,7 @@ export const DisplaySettingsPanel: React.FC<DisplaySettingsPanelProps> = ({
                   />
                 </div>
               )}
+
               <Switch
                 label="Uppercase"
                 description="Apply all-caps to English lyrics"
@@ -342,6 +412,201 @@ export const DisplaySettingsPanel: React.FC<DisplaySettingsPanelProps> = ({
                   />
                 </div>
               )}
+            </div>
+          </>
+        )}
+
+        {tab === 'banner' && (
+          <>
+            <div className="space-y-2">
+              <span className="block text-xs font-medium text-foreground">
+                Display Mode
+              </span>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChange({
+                      displayMode: 'classic',
+                      boxX: 50,
+                      boxY: 50,
+                      boxWidth: 86,
+                      fontSize: 64,
+                      textAlign: 'center',
+                    })
+                  }
+                  className={`rounded-md border py-2 text-xs font-medium transition-colors ${
+                    settings.displayMode === 'classic'
+                      ? 'border-primary bg-primary/15 text-primary'
+                      : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  Classic Full
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChange({
+                      displayMode: 'banner',
+                      boxX: 43,
+                      boxY: 82,
+                      boxWidth: 78,
+                      fontSize: 56,
+                      textAlign: 'left',
+                    })
+                  }
+                  className={`rounded-md border py-2 text-xs font-medium transition-colors ${
+                    settings.displayMode === 'banner'
+                      ? 'border-primary bg-primary/15 text-primary'
+                      : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  Lower Third
+                </button>
+              </div>
+              <p className="text-[10px] leading-relaxed text-muted-foreground">
+                3-tier broadcast banner: fixed <strong className="text-zinc-300">Song Name</strong> on top, <strong className="text-zinc-300">Current Lyric</strong> in the center bar, and <strong className="text-zinc-300">Next Lyric</strong> underneath with flip-and-promote animation.
+              </p>
+            </div>
+
+            {/* Color Theme Presets */}
+            <div className="space-y-2 border-t border-border pt-4">
+              <span className="block text-xs font-medium text-foreground">
+                Banner Theme Presets
+              </span>
+              <div className="grid grid-cols-2 gap-1.5">
+                {BANNER_THEMES.map((theme) => (
+                  <button
+                    key={theme.id}
+                    type="button"
+                    onClick={() =>
+                      onChange({
+                        bannerTopBg: theme.bannerTopBg,
+                        bannerTopText: theme.bannerTopText,
+                        bannerMainStart: theme.bannerMainStart,
+                        bannerMainEnd: theme.bannerMainEnd,
+                        bannerMainText: theme.bannerMainText,
+                        bannerNextBg: theme.bannerNextBg,
+                        bannerNextText: theme.bannerNextText,
+                        bannerAccentColor: theme.bannerAccentColor,
+                        displayMode: 'banner',
+                      })
+                    }
+                    className="flex items-center gap-2 rounded-md border border-border bg-background px-2.5 py-2 text-left text-[11px] font-medium text-zinc-200 transition-colors hover:border-primary/70"
+                  >
+                    <span
+                      className="h-4 w-4 shrink-0 rounded-sm border border-white/15"
+                      style={{
+                        backgroundImage: `linear-gradient(135deg, ${theme.bannerMainStart}, ${theme.bannerMainEnd})`,
+                      }}
+                    />
+                    <span className="truncate">{theme.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Individual Bar Colors */}
+            <div className="space-y-3 border-t border-border pt-4">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Top Bar (Song Name)
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <ColorInput
+                  label="Bar BG"
+                  value={settings.bannerTopBg}
+                  onChange={(val) => onChange({ bannerTopBg: val })}
+                />
+                <ColorInput
+                  label="Text"
+                  value={settings.bannerTopText}
+                  onChange={(val) => onChange({ bannerTopText: val })}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-3 border-t border-border pt-4">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Main Bar (Current Lyric)
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <ColorInput
+                  label="Grad Start"
+                  value={settings.bannerMainStart}
+                  onChange={(val) => onChange({ bannerMainStart: val })}
+                />
+                <ColorInput
+                  label="Grad End"
+                  value={settings.bannerMainEnd}
+                  onChange={(val) => onChange({ bannerMainEnd: val })}
+                />
+              </div>
+              <ColorInput
+                label="Lyric Text Color"
+                value={settings.bannerMainText}
+                onChange={(val) => onChange({ bannerMainText: val })}
+              />
+            </div>
+
+            <div className="space-y-3 border-t border-border pt-4">
+              <Switch
+                label="Show Next Lyric Bar"
+                description="Tier 3 ribbon showing upcoming lyric"
+                checked={settings.bannerShowNextBar}
+                onChange={(checked) => onChange({ bannerShowNextBar: checked })}
+              />
+              {settings.bannerShowNextBar && (
+                <div className="grid grid-cols-2 gap-2">
+                  <ColorInput
+                    label="Bar BG"
+                    value={settings.bannerNextBg}
+                    onChange={(val) => onChange({ bannerNextBg: val })}
+                  />
+                  <ColorInput
+                    label="Text"
+                    value={settings.bannerNextText}
+                    onChange={(val) => onChange({ bannerNextText: val })}
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-3 border-t border-border pt-4">
+              <Switch
+                label="Left Play Triangle Accent"
+                checked={settings.bannerShowAccent}
+                onChange={(checked) => onChange({ bannerShowAccent: checked })}
+              />
+              {settings.bannerShowAccent && (
+                <ColorInput
+                  label="Accent Color"
+                  value={settings.bannerAccentColor}
+                  onChange={(val) => onChange({ bannerAccentColor: val })}
+                />
+              )}
+              <Switch
+                label="Banner Drop Shadow"
+                description="Depth shadow under the ribbons"
+                checked={settings.bannerShadow}
+                onChange={(checked) => onChange({ bannerShadow: checked })}
+              />
+            </div>
+
+            <div className="space-y-1.5 border-t border-border pt-4">
+              <label className="block text-xs font-medium text-foreground">
+                Lyric Switch Animation
+              </label>
+              <select
+                value={settings.bannerAnimStyle}
+                onChange={(e) =>
+                  onChange({ bannerAnimStyle: e.target.value as BannerAnimStyle })
+                }
+                className="w-full rounded-md border border-border bg-background px-2.5 py-2 text-xs text-foreground focus:border-primary focus:outline-none"
+              >
+                <option value="flip">3D Flip &amp; Promote (Recommended)</option>
+                <option value="slide">Slide Up &amp; Promote</option>
+                <option value="fade">Smooth Crossfade</option>
+              </select>
             </div>
           </>
         )}

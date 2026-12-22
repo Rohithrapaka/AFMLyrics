@@ -186,6 +186,7 @@ export const AdminPage: React.FC = () => {
     (song: Song, cueIndex: number, cueList = cues) => {
       const cue = cueList[cueIndex];
       if (!cue) return;
+      const nextCue = cueIndex + 1 < cueList.length ? cueList[cueIndex + 1] : null;
       const payload: LiveCuePayload = {
         songId: song.id,
         songTitle: song.title,
@@ -197,6 +198,8 @@ export const AdminPage: React.FC = () => {
         sectionLabel: cue.sectionLabel,
         text: cue.text,
         lines: cue.lines,
+        nextText: nextCue ? nextCue.text : null,
+        nextSectionLabel: nextCue ? nextCue.sectionLabel : null,
       };
       broadcastState((prev) => ({
         ...prev,
@@ -206,6 +209,32 @@ export const AdminPage: React.FC = () => {
       pushRecent(song.id);
     },
     [broadcastState, cues, pushRecent]
+  );
+
+  // Switch between Classic fullscreen lyrics and 3-tier Lower-Third Broadcast Banner
+  const switchDisplayMode = useCallback(
+    (nextMode: 'classic' | 'banner') => {
+      if (nextMode === 'banner') {
+        updateSettings({
+          displayMode: 'banner',
+          boxX: 43,
+          boxY: 82,
+          boxWidth: 78,
+          fontSize: 56,
+          textAlign: 'left',
+        });
+      } else {
+        updateSettings({
+          displayMode: 'classic',
+          boxX: 50,
+          boxY: 50,
+          boxWidth: 86,
+          fontSize: 64,
+          textAlign: 'center',
+        });
+      }
+    },
+    [updateSettings]
   );
 
   // Persist user's chosen format mode on the song
@@ -260,6 +289,29 @@ export const AdminPage: React.FC = () => {
       ? presentation.activeCue.cueIndex
       : -1;
   }, [selectedSong, presentation.activeCue, cues]);
+
+  // Keep nextText synced if user switches format mode (Section / 1 Line / 2 Lines) while a song is live
+  useEffect(() => {
+    if (!selectedSong || activeCueIndex < 0 || !presentation.activeCue) return;
+    if (presentation.activeCue.songId !== selectedSong.id) return;
+    const expectedNext = activeCueIndex + 1 < cues.length ? cues[activeCueIndex + 1] : null;
+    const expectedNextText = expectedNext ? expectedNext.text : null;
+    if ((presentation.activeCue.nextText ?? null) !== expectedNextText) {
+      broadcastState((prev) =>
+        prev.activeCue
+          ? {
+              ...prev,
+              activeCue: {
+                ...prev.activeCue,
+                nextText: expectedNextText,
+                nextSectionLabel: expectedNext ? expectedNext.sectionLabel : null,
+                totalCues: cues.length,
+              },
+            }
+          : prev
+      );
+    }
+  }, [selectedSong, cues, activeCueIndex, presentation.activeCue, broadcastState]);
 
   // Keep active cue scrolled into view
   useEffect(() => {
@@ -763,7 +815,32 @@ export const AdminPage: React.FC = () => {
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Quick Classic vs Lower-Third Banner toggle */}
+            <div className="flex items-center rounded-md border border-border bg-background p-0.5">
+              <button
+                type="button"
+                onClick={() => switchDisplayMode('classic')}
+                className={`rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+                  presentation.settings.displayMode === 'classic'
+                    ? 'bg-zinc-800 text-primary'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                Classic
+              </button>
+              <button
+                type="button"
+                onClick={() => switchDisplayMode('banner')}
+                className={`rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+                  presentation.settings.displayMode === 'banner'
+                    ? 'bg-zinc-800 text-primary'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                Banner
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => setShowGrid((g) => !g)}

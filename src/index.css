@@ -96,6 +96,116 @@ input[type='range'].amber-slider::-moz-range-thumb {
   }
 }
 
+/* 3-Tier Broadcast Banner Choreography:
+   1. Top Song Name stays steady
+   2. Current Lyric flips out & disappears
+   3. Next Lyric flips up, resizes & glides into Current Lyric slot
+   4. New Next Lyric flips cleanly into Bottom slot */
+@keyframes bannerFlipOut {
+  0% {
+    opacity: 1;
+    transform: perspective(900px) rotateX(0deg) translateY(0);
+  }
+  50% {
+    opacity: 0.25;
+    transform: perspective(900px) rotateX(82deg) translateY(-18%);
+  }
+  100% {
+    opacity: 0;
+    transform: perspective(900px) rotateX(95deg) translateY(-30%);
+  }
+}
+
+@keyframes bannerPromoteFlip {
+  0% {
+    opacity: 0;
+    transform: perspective(900px) translateY(var(--promote-y, 44px)) scale(var(--promote-scale, 0.58)) rotateX(-78deg);
+  }
+  26% {
+    opacity: 0.92;
+    transform: perspective(900px) translateY(var(--promote-y, 44px)) scale(var(--promote-scale, 0.6)) rotateX(-38deg);
+  }
+  72% {
+    opacity: 1;
+    transform: perspective(900px) translateY(-3px) scale(1.02) rotateX(6deg);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(900px) translateY(0) scale(1) rotateX(0deg);
+  }
+}
+
+@keyframes bannerNextFlipIn {
+  0% {
+    opacity: 0;
+    transform: perspective(800px) rotateX(-85deg) translateY(16px);
+  }
+  38% {
+    opacity: 0;
+    transform: perspective(800px) rotateX(-85deg) translateY(16px);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(800px) rotateX(0deg) translateY(0);
+  }
+}
+
+@keyframes bannerSlideOut {
+  0% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  55% {
+    opacity: 0;
+    transform: translateY(-65%);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-80%);
+  }
+}
+
+@keyframes bannerPromoteSlide {
+  0% {
+    opacity: 0;
+    transform: translateY(var(--promote-y, 44px)) scale(var(--promote-scale, 0.58));
+  }
+  28% {
+    opacity: 1;
+    transform: translateY(var(--promote-y, 44px)) scale(var(--promote-scale, 0.62));
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes bannerNextSlideIn {
+  0%, 35% {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes bannerFadeOut {
+  0% { opacity: 1; }
+  55%, 100% { opacity: 0; }
+}
+
+@keyframes bannerFadeIn {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+@keyframes bannerNextFadeIn {
+  0%, 35% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
 .checkerboard-bg {
   background-image:
     linear-gradient(45deg, #18181b 25%, transparent 25%),
