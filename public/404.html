@@ -1,0 +1,18 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>AFMLyrics</title>
+    <script>
+      // SPA redirect for GitHub Pages so /admin and /display resolve cleanly
+      sessionStorage.setItem(
+        'afm_spa_redirect',
+        location.pathname + location.search + location.hash
+      );
+      var segments = location.pathname.split('/').filter(Boolean);
+      var base = segments.length > 1 ? '/' + segments[0] + '/' : '/';
+      location.replace(base);
+    </script>
+  </head>
+  <body></body>
+</html>
