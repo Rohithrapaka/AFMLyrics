@@ -23,6 +23,14 @@ export interface LyricCue {
 }
 
 export type DisplayMode = 'classic' | 'banner';
+export type BannerStyle =
+  | 'broadcast'
+  | 'ribbon-tail'
+  | 'royal-plate'
+  | 'angled-slash'
+  | 'glass-card'
+  | 'spotlight-pill';
+export type BannerBorderStyle = 'solid' | 'dashed' | 'double';
 export type TextAlign = 'left' | 'center' | 'right';
 export type FontWeight = 300 | 400 | 500 | 600 | 700 | 800;
 export type BackgroundType = 'solid' | 'gradient' | 'image' | 'transparent';
@@ -70,7 +78,10 @@ export interface DisplaySettings {
   metaOpacity: number;
   metaSize: number; // 0 = auto
 
-  // Lower Third Broadcast Banner settings (Banner mode)
+  // Banner / Ribbon Design settings (Banner mode)
+  bannerStyle: BannerStyle;
+  bannerShowTopBar: boolean;
+  bannerShowNextBar: boolean;
   bannerTopBg: string;
   bannerTopText: string;
   bannerMainStart: string;
@@ -82,7 +93,14 @@ export interface DisplaySettings {
   bannerAccentColor: string;
   bannerShadow: boolean;
   bannerAnimStyle: BannerAnimStyle;
-  bannerShowNextBar: boolean;
+
+  // Inner Gold Border & Satin Ribbon Texture (inset inside shape, NOT edge border)
+  bannerInnerBorder: boolean;
+  bannerBorderColor: string;
+  bannerBorderInset: number; // px at 1920x1080
+  bannerBorderWidth: number; // px at 1920x1080
+  bannerBorderStyle: BannerBorderStyle;
+  bannerShowTexture: boolean;
 
   // Spatial layout (controlled from BOTH admin & direct manipulation on /display)
   boxX: number; // center X % (0..100)
@@ -128,10 +146,239 @@ export interface PresentationState {
   updatedAt: number;
 }
 
-export const BANNER_THEMES = [
+export interface BannerThemePreset {
+  id: string;
+  name: string;
+  subtitle: string;
+  bannerStyle: BannerStyle;
+  bannerShowTopBar: boolean;
+  bannerShowNextBar: boolean;
+  bannerTopBg: string;
+  bannerTopText: string;
+  bannerMainStart: string;
+  bannerMainEnd: string;
+  bannerMainText: string;
+  bannerNextBg: string;
+  bannerNextText: string;
+  bannerShowAccent: boolean;
+  bannerAccentColor: string;
+  bannerInnerBorder: boolean;
+  bannerBorderColor: string;
+  bannerBorderInset: number;
+  bannerBorderWidth: number;
+  bannerBorderStyle: BannerBorderStyle;
+  bannerShowTexture: boolean;
+  bannerShadow: boolean;
+  recommendedX?: number;
+  recommendedY?: number;
+  recommendedWidth?: number;
+  recommendedAlign?: TextAlign;
+}
+
+export const BANNER_THEMES: BannerThemePreset[] = [
+  {
+    id: 'crimson-satin-gold',
+    name: 'Crimson Satin',
+    subtitle: 'Current only · Gold stitched ribbon',
+    bannerStyle: 'ribbon-tail',
+    bannerShowTopBar: false,
+    bannerShowNextBar: false,
+    bannerTopBg: '#f6e7c1',
+    bannerTopText: '#3b0a12',
+    bannerMainStart: '#c41225',
+    bannerMainEnd: '#7f0917',
+    bannerMainText: '#ffffff',
+    bannerNextBg: '#f0e2be',
+    bannerNextText: '#3b0a12',
+    bannerShowAccent: false,
+    bannerAccentColor: '#f5c84c',
+    bannerInnerBorder: true,
+    bannerBorderColor: '#f5c84c',
+    bannerBorderInset: 10,
+    bannerBorderWidth: 2.5,
+    bannerBorderStyle: 'dashed',
+    bannerShowTexture: true,
+    bannerShadow: true,
+    recommendedX: 46,
+    recommendedY: 82,
+    recommendedWidth: 84,
+    recommendedAlign: 'center',
+  },
+  {
+    id: 'royal-velvet-gold',
+    name: 'Royal Velvet',
+    subtitle: 'Current only · Double gold frame',
+    bannerStyle: 'royal-plate',
+    bannerShowTopBar: false,
+    bannerShowNextBar: false,
+    bannerTopBg: '#f7e5b4',
+    bannerTopText: '#2c070d',
+    bannerMainStart: '#991b2b',
+    bannerMainEnd: '#5b0b16',
+    bannerMainText: '#fffdf7',
+    bannerNextBg: '#ebd6a0',
+    bannerNextText: '#2c070d',
+    bannerShowAccent: false,
+    bannerAccentColor: '#eab308',
+    bannerInnerBorder: true,
+    bannerBorderColor: '#f3c653',
+    bannerBorderInset: 10,
+    bannerBorderWidth: 2.5,
+    bannerBorderStyle: 'double',
+    bannerShowTexture: true,
+    bannerShadow: true,
+    recommendedX: 50,
+    recommendedY: 83,
+    recommendedWidth: 86,
+    recommendedAlign: 'center',
+  },
+  {
+    id: 'midnight-gold-ribbon',
+    name: 'Midnight Ribbon',
+    subtitle: 'Current only · Navy & solid gold',
+    bannerStyle: 'ribbon-tail',
+    bannerShowTopBar: false,
+    bannerShowNextBar: false,
+    bannerTopBg: '#e2e8f0',
+    bannerTopText: '#0f172a',
+    bannerMainStart: '#172554',
+    bannerMainEnd: '#0b1120',
+    bannerMainText: '#ffffff',
+    bannerNextBg: '#cbd5e1',
+    bannerNextText: '#0f172a',
+    bannerShowAccent: false,
+    bannerAccentColor: '#f5c84c',
+    bannerInnerBorder: true,
+    bannerBorderColor: '#f5c84c',
+    bannerBorderInset: 10,
+    bannerBorderWidth: 2.5,
+    bannerBorderStyle: 'solid',
+    bannerShowTexture: true,
+    bannerShadow: true,
+    recommendedX: 46,
+    recommendedY: 82,
+    recommendedWidth: 84,
+    recommendedAlign: 'center',
+  },
+  {
+    id: 'emerald-gold-slash',
+    name: 'Emerald Slash',
+    subtitle: 'Current only · Angled gold slash',
+    bannerStyle: 'angled-slash',
+    bannerShowTopBar: false,
+    bannerShowNextBar: false,
+    bannerTopBg: '#d1fae5',
+    bannerTopText: '#064e3b',
+    bannerMainStart: '#047857',
+    bannerMainEnd: '#022c22',
+    bannerMainText: '#ffffff',
+    bannerNextBg: '#a7f3d0',
+    bannerNextText: '#064e3b',
+    bannerShowAccent: false,
+    bannerAccentColor: '#f5c84c',
+    bannerInnerBorder: true,
+    bannerBorderColor: '#f5c84c',
+    bannerBorderInset: 9,
+    bannerBorderWidth: 2.5,
+    bannerBorderStyle: 'solid',
+    bannerShowTexture: true,
+    bannerShadow: true,
+    recommendedX: 50,
+    recommendedY: 82,
+    recommendedWidth: 82,
+    recommendedAlign: 'center',
+  },
+  {
+    id: 'obsidian-gold-plate',
+    name: 'Obsidian Gold',
+    subtitle: 'Current only · Black & double gold',
+    bannerStyle: 'royal-plate',
+    bannerShowTopBar: false,
+    bannerShowNextBar: false,
+    bannerTopBg: '#f4f4f5',
+    bannerTopText: '#09090b',
+    bannerMainStart: '#18181b',
+    bannerMainEnd: '#09090b',
+    bannerMainText: '#ffffff',
+    bannerNextBg: '#d4d4d8',
+    bannerNextText: '#18181b',
+    bannerShowAccent: false,
+    bannerAccentColor: '#f5c84c',
+    bannerInnerBorder: true,
+    bannerBorderColor: '#f5c84c',
+    bannerBorderInset: 10,
+    bannerBorderWidth: 2.5,
+    bannerBorderStyle: 'double',
+    bannerShowTexture: false,
+    bannerShadow: true,
+    recommendedX: 50,
+    recommendedY: 83,
+    recommendedWidth: 86,
+    recommendedAlign: 'center',
+  },
+  {
+    id: 'obsidian-glass',
+    name: 'Frosted Glass',
+    subtitle: 'Current + Title · Modern blur',
+    bannerStyle: 'glass-card',
+    bannerShowTopBar: true,
+    bannerShowNextBar: false,
+    bannerTopBg: '#f5c84c',
+    bannerTopText: '#14110b',
+    bannerMainStart: '#111827',
+    bannerMainEnd: '#09090b',
+    bannerMainText: '#ffffff',
+    bannerNextBg: '#1f2937',
+    bannerNextText: '#e5e7eb',
+    bannerShowAccent: true,
+    bannerAccentColor: '#f5c84c',
+    bannerInnerBorder: true,
+    bannerBorderColor: '#f5c84c',
+    bannerBorderInset: 8,
+    bannerBorderWidth: 1.5,
+    bannerBorderStyle: 'solid',
+    bannerShowTexture: false,
+    bannerShadow: true,
+    recommendedX: 50,
+    recommendedY: 82,
+    recommendedWidth: 82,
+    recommendedAlign: 'left',
+  },
+  {
+    id: 'rose-spotlight',
+    name: 'Rose Spotlight',
+    subtitle: 'Current only · Soft capsule',
+    bannerStyle: 'spotlight-pill',
+    bannerShowTopBar: false,
+    bannerShowNextBar: false,
+    bannerTopBg: '#fce7f3',
+    bannerTopText: '#500724',
+    bannerMainStart: '#881337',
+    bannerMainEnd: '#2e1065',
+    bannerMainText: '#ffffff',
+    bannerNextBg: '#f5d0fe',
+    bannerNextText: '#4a044e',
+    bannerShowAccent: false,
+    bannerAccentColor: '#fbcfe8',
+    bannerInnerBorder: true,
+    bannerBorderColor: '#f8d5a3',
+    bannerBorderInset: 9,
+    bannerBorderWidth: 2,
+    bannerBorderStyle: 'solid',
+    bannerShowTexture: false,
+    bannerShadow: true,
+    recommendedX: 50,
+    recommendedY: 83,
+    recommendedWidth: 80,
+    recommendedAlign: 'center',
+  },
   {
     id: 'crimson',
     name: 'Crimson TV',
+    subtitle: '3-Tier · Song + Current + Next',
+    bannerStyle: 'broadcast',
+    bannerShowTopBar: true,
+    bannerShowNextBar: true,
     bannerTopBg: '#c8c4d1',
     bannerTopText: '#141418',
     bannerMainStart: '#b8173c',
@@ -139,11 +386,27 @@ export const BANNER_THEMES = [
     bannerMainText: '#ffffff',
     bannerNextBg: '#c4c0cc',
     bannerNextText: '#1a1a22',
+    bannerShowAccent: true,
     bannerAccentColor: '#9e1030',
+    bannerInnerBorder: false,
+    bannerBorderColor: '#f5c84c',
+    bannerBorderInset: 8,
+    bannerBorderWidth: 2,
+    bannerBorderStyle: 'solid',
+    bannerShowTexture: false,
+    bannerShadow: true,
+    recommendedX: 46,
+    recommendedY: 80,
+    recommendedWidth: 86,
+    recommendedAlign: 'left',
   },
   {
     id: 'royal',
-    name: 'Royal Blue',
+    name: 'Royal Blue TV',
+    subtitle: '3-Tier · Blue broadcast',
+    bannerStyle: 'broadcast',
+    bannerShowTopBar: true,
+    bannerShowNextBar: true,
     bannerTopBg: '#e2e8f0',
     bannerTopText: '#0f172a',
     bannerMainStart: '#1d4ed8',
@@ -151,11 +414,27 @@ export const BANNER_THEMES = [
     bannerMainText: '#ffffff',
     bannerNextBg: '#cbd5e1',
     bannerNextText: '#0f172a',
+    bannerShowAccent: true,
     bannerAccentColor: '#2563eb',
+    bannerInnerBorder: false,
+    bannerBorderColor: '#f5c84c',
+    bannerBorderInset: 8,
+    bannerBorderWidth: 2,
+    bannerBorderStyle: 'solid',
+    bannerShowTexture: false,
+    bannerShadow: true,
+    recommendedX: 46,
+    recommendedY: 80,
+    recommendedWidth: 86,
+    recommendedAlign: 'left',
   },
   {
     id: 'amber',
-    name: 'Worship Gold',
+    name: 'Worship Gold TV',
+    subtitle: '3-Tier · Warm amber broadcast',
+    bannerStyle: 'broadcast',
+    bannerShowTopBar: true,
+    bannerShowNextBar: true,
     bannerTopBg: '#f5e6c8',
     bannerTopText: '#1c1917',
     bannerMainStart: '#b45309',
@@ -163,45 +442,21 @@ export const BANNER_THEMES = [
     bannerMainText: '#ffffff',
     bannerNextBg: '#e5d4b1',
     bannerNextText: '#1c1917',
+    bannerShowAccent: true,
     bannerAccentColor: '#d97706',
+    bannerInnerBorder: false,
+    bannerBorderColor: '#fde68a',
+    bannerBorderInset: 8,
+    bannerBorderWidth: 2,
+    bannerBorderStyle: 'solid',
+    bannerShowTexture: false,
+    bannerShadow: true,
+    recommendedX: 46,
+    recommendedY: 80,
+    recommendedWidth: 86,
+    recommendedAlign: 'left',
   },
-  {
-    id: 'emerald',
-    name: 'Emerald Grace',
-    bannerTopBg: '#d1fae5',
-    bannerTopText: '#064e3b',
-    bannerMainStart: '#047857',
-    bannerMainEnd: '#06120e',
-    bannerMainText: '#ffffff',
-    bannerNextBg: '#cbd5e1',
-    bannerNextText: '#0f172a',
-    bannerAccentColor: '#059669',
-  },
-  {
-    id: 'purple',
-    name: 'Royal Violet',
-    bannerTopBg: '#ede9fe',
-    bannerTopText: '#2e1065',
-    bannerMainStart: '#6d28d9',
-    bannerMainEnd: '#0c0814',
-    bannerMainText: '#ffffff',
-    bannerNextBg: '#ddd6fe',
-    bannerNextText: '#1e1b4b',
-    bannerAccentColor: '#7c3aed',
-  },
-  {
-    id: 'midnight',
-    name: 'Obsidian Clean',
-    bannerTopBg: '#f4f4f5',
-    bannerTopText: '#09090b',
-    bannerMainStart: '#27272a',
-    bannerMainEnd: '#09090b',
-    bannerMainText: '#ffffff',
-    bannerNextBg: '#d4d4d8',
-    bannerNextText: '#18181b',
-    bannerAccentColor: '#f59e0b',
-  },
-] as const;
+];
 
 export const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
   displayMode: 'classic',
@@ -236,6 +491,9 @@ export const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
   metaOpacity: 0.72,
   metaSize: 0,
 
+  bannerStyle: 'broadcast',
+  bannerShowTopBar: true,
+  bannerShowNextBar: true,
   bannerTopBg: '#c8c4d1',
   bannerTopText: '#141418',
   bannerMainStart: '#b8173c',
@@ -247,7 +505,13 @@ export const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
   bannerAccentColor: '#9e1030',
   bannerShadow: true,
   bannerAnimStyle: 'flip',
-  bannerShowNextBar: true,
+
+  bannerInnerBorder: false,
+  bannerBorderColor: '#f5c84c',
+  bannerBorderInset: 10,
+  bannerBorderWidth: 2.5,
+  bannerBorderStyle: 'solid',
+  bannerShowTexture: true,
 
   boxX: 50,
   boxY: 50,

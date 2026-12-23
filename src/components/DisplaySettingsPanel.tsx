@@ -13,6 +13,8 @@ import {
   BANNER_THEMES,
   BackgroundType,
   BannerAnimStyle,
+  BannerBorderStyle,
+  BannerStyle,
   DisplaySettings,
   FontWeight,
   GradientDirection,
@@ -430,6 +432,7 @@ export const DisplaySettingsPanel: React.FC<DisplaySettingsPanelProps> = ({
 
         {tab === 'banner' && (
           <>
+            {/* Mode toggle */}
             <div className="space-y-2">
               <span className="block text-xs font-medium text-foreground">
                 Display Mode
@@ -464,7 +467,6 @@ export const DisplaySettingsPanel: React.FC<DisplaySettingsPanelProps> = ({
                       boxY: 80,
                       boxWidth: 86,
                       fontSize: 64,
-                      textAlign: 'left',
                     })
                   }
                   className={`rounded-md border py-2 text-xs font-medium transition-colors ${
@@ -473,26 +475,218 @@ export const DisplaySettingsPanel: React.FC<DisplaySettingsPanelProps> = ({
                       : 'border-border bg-background text-muted-foreground hover:text-foreground'
                   }`}
                 >
-                  Lower Third
+                  Banner / Ribbon
                 </button>
               </div>
-              <p className="text-[10px] leading-relaxed text-muted-foreground">
-                3-tier broadcast banner: fixed <strong className="text-zinc-300">Song Name</strong> on top, <strong className="text-zinc-300">Current Lyric</strong> in the center bar, and <strong className="text-zinc-300">Next Lyric</strong> underneath with flip-and-promote animation.
-              </p>
             </div>
 
-            {/* Color Theme Presets */}
+            {/* Banner Content Visibility: Current Only vs +Title vs Full 3-Tier */}
             <div className="space-y-2 border-t border-border pt-4">
               <span className="block text-xs font-medium text-foreground">
-                Banner Theme Presets
+                Show Bars
+              </span>
+              <div className="grid grid-cols-3 gap-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChange({
+                      displayMode: 'banner',
+                      bannerShowTopBar: false,
+                      bannerShowNextBar: false,
+                    })
+                  }
+                  className={`rounded-md border py-1.5 text-[10px] font-medium transition-colors ${
+                    !settings.bannerShowTopBar && !settings.bannerShowNextBar
+                      ? 'border-primary bg-primary/15 text-primary'
+                      : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  Current Only
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChange({
+                      displayMode: 'banner',
+                      bannerShowTopBar: true,
+                      bannerShowNextBar: false,
+                    })
+                  }
+                  className={`rounded-md border py-1.5 text-[10px] font-medium transition-colors ${
+                    settings.bannerShowTopBar && !settings.bannerShowNextBar
+                      ? 'border-primary bg-primary/15 text-primary'
+                      : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  + Song Name
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChange({
+                      displayMode: 'banner',
+                      bannerShowTopBar: true,
+                      bannerShowNextBar: true,
+                    })
+                  }
+                  className={`rounded-md border py-1.5 text-[10px] font-medium transition-colors ${
+                    settings.bannerShowTopBar && settings.bannerShowNextBar
+                      ? 'border-primary bg-primary/15 text-primary'
+                      : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  Full 3-Tier
+                </button>
+              </div>
+            </div>
+
+            {/* Banner Shape / Style Picker */}
+            <div className="space-y-2 border-t border-border pt-4">
+              <span className="block text-xs font-medium text-foreground">
+                Banner Shape &amp; Design
               </span>
               <div className="grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    {
+                      id: 'ribbon-tail',
+                      label: 'Satin Ribbon',
+                      svg: (
+                        <svg viewBox="0 0 60 22" className="h-4 w-9 shrink-0">
+                          <polygon points="1,2 59,2 48,11 59,20 1,20" fill="#b91c1c" />
+                          <polygon
+                            points="4,5 52,5 43,11 52,17 4,17"
+                            fill="none"
+                            stroke="#f5c84c"
+                            strokeWidth="1.2"
+                            strokeDasharray="3 2"
+                          />
+                        </svg>
+                      ),
+                    },
+                    {
+                      id: 'royal-plate',
+                      label: 'Royal Band',
+                      svg: (
+                        <svg viewBox="0 0 60 22" className="h-4 w-9 shrink-0">
+                          <rect x="2" y="3" width="56" height="16" rx="2" fill="#991b2b" />
+                          <rect
+                            x="5"
+                            y="6"
+                            width="50"
+                            height="10"
+                            rx="1"
+                            fill="none"
+                            stroke="#f5c84c"
+                            strokeWidth="1.1"
+                          />
+                        </svg>
+                      ),
+                    },
+                    {
+                      id: 'angled-slash',
+                      label: 'Angled Slash',
+                      svg: (
+                        <svg viewBox="0 0 60 22" className="h-4 w-9 shrink-0">
+                          <polygon points="8,3 59,3 52,19 1,19" fill="#047857" />
+                          <polygon
+                            points="10,6 54,6 49,16 5,16"
+                            fill="none"
+                            stroke="#f5c84c"
+                            strokeWidth="1.1"
+                          />
+                        </svg>
+                      ),
+                    },
+                    {
+                      id: 'broadcast',
+                      label: 'TV 3-Tier',
+                      svg: (
+                        <svg viewBox="0 0 60 22" className="h-4 w-9 shrink-0">
+                          <polygon points="1,1 26,1 30,5 1,5" fill="#cbd5e1" />
+                          <rect x="1" y="5" width="58" height="11" rx="5" fill="#b8173c" />
+                          <polygon points="5,16 38,16 34,20 5,20" fill="#cbd5e1" />
+                        </svg>
+                      ),
+                    },
+                    {
+                      id: 'glass-card',
+                      label: 'Frosted Glass',
+                      svg: (
+                        <svg viewBox="0 0 60 22" className="h-4 w-9 shrink-0">
+                          <rect
+                            x="2"
+                            y="3"
+                            width="56"
+                            height="16"
+                            rx="4"
+                            fill="#1f2937"
+                            stroke="#f5c84c"
+                            strokeWidth="0.9"
+                          />
+                          <rect x="2" y="6" width="3" height="10" rx="1.5" fill="#f5c84c" />
+                        </svg>
+                      ),
+                    },
+                    {
+                      id: 'spotlight-pill',
+                      label: 'Capsule Pill',
+                      svg: (
+                        <svg viewBox="0 0 60 22" className="h-4 w-9 shrink-0">
+                          <rect x="2" y="3" width="56" height="16" rx="8" fill="#881337" />
+                          <rect
+                            x="5"
+                            y="6"
+                            width="50"
+                            height="10"
+                            rx="5"
+                            fill="none"
+                            stroke="#f8d5a3"
+                            strokeWidth="0.9"
+                          />
+                        </svg>
+                      ),
+                    },
+                  ] as { id: BannerStyle; label: string; svg: React.ReactNode }[]
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() =>
+                      onChange({
+                        displayMode: 'banner',
+                        bannerStyle: item.id,
+                      })
+                    }
+                    className={`flex items-center gap-2 rounded-md border px-2 py-2 text-left text-[11px] font-medium transition-colors ${
+                      settings.bannerStyle === item.id
+                        ? 'border-primary bg-primary/15 text-primary'
+                        : 'border-border bg-background text-zinc-200 hover:border-zinc-600'
+                    }`}
+                  >
+                    {item.svg}
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* One-Click Theme Presets */}
+            <div className="space-y-2 border-t border-border pt-4">
+              <span className="block text-xs font-medium text-foreground">
+                One-Click Themes
+              </span>
+              <div className="grid grid-cols-1 gap-1.5">
                 {BANNER_THEMES.map((theme) => (
                   <button
                     key={theme.id}
                     type="button"
                     onClick={() =>
                       onChange({
+                        displayMode: 'banner',
+                        bannerStyle: theme.bannerStyle,
+                        bannerShowTopBar: theme.bannerShowTopBar,
+                        bannerShowNextBar: theme.bannerShowNextBar,
                         bannerTopBg: theme.bannerTopBg,
                         bannerTopText: theme.bannerTopText,
                         bannerMainStart: theme.bannerMainStart,
@@ -500,43 +694,148 @@ export const DisplaySettingsPanel: React.FC<DisplaySettingsPanelProps> = ({
                         bannerMainText: theme.bannerMainText,
                         bannerNextBg: theme.bannerNextBg,
                         bannerNextText: theme.bannerNextText,
+                        bannerShowAccent: theme.bannerShowAccent,
                         bannerAccentColor: theme.bannerAccentColor,
-                        displayMode: 'banner',
+                        bannerInnerBorder: theme.bannerInnerBorder,
+                        bannerBorderColor: theme.bannerBorderColor,
+                        bannerBorderInset: theme.bannerBorderInset,
+                        bannerBorderWidth: theme.bannerBorderWidth,
+                        bannerBorderStyle: theme.bannerBorderStyle,
+                        bannerShowTexture: theme.bannerShowTexture,
+                        bannerShadow: theme.bannerShadow,
+                        boxX: theme.recommendedX ?? settings.boxX,
+                        boxY: theme.recommendedY ?? settings.boxY,
+                        boxWidth: theme.recommendedWidth ?? settings.boxWidth,
+                        textAlign: theme.recommendedAlign ?? settings.textAlign,
                       })
                     }
-                    className="flex items-center gap-2 rounded-md border border-border bg-background px-2.5 py-2 text-left text-[11px] font-medium text-zinc-200 transition-colors hover:border-primary/70"
+                    className="flex items-center gap-2.5 rounded-md border border-border bg-background px-2.5 py-2 text-left transition-colors hover:border-primary/70"
                   >
                     <span
-                      className="h-4 w-4 shrink-0 rounded-sm border border-white/15"
+                      className="relative h-6 w-9 shrink-0 overflow-hidden rounded-sm"
                       style={{
-                        backgroundImage: `linear-gradient(135deg, ${theme.bannerMainStart}, ${theme.bannerMainEnd})`,
+                        backgroundImage: `linear-gradient(120deg, ${theme.bannerMainStart}, ${theme.bannerMainEnd})`,
                       }}
-                    />
-                    <span className="truncate">{theme.name}</span>
+                    >
+                      {theme.bannerInnerBorder && (
+                        <span
+                          className="pointer-events-none absolute inset-[3px] rounded-[1px]"
+                          style={{
+                            border: `1.2px ${theme.bannerBorderStyle === 'dashed' ? 'dashed' : theme.bannerBorderStyle === 'double' ? 'double' : 'solid'} ${theme.bannerBorderColor}`,
+                          }}
+                        />
+                      )}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[11px] font-semibold text-zinc-100">
+                        {theme.name}
+                      </div>
+                      <div className="truncate text-[10px] text-muted-foreground">
+                        {theme.subtitle}
+                      </div>
+                    </div>
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* Individual Bar Colors */}
+            {/* Inner Gold Border Controls (Inset INSIDE the shape — NOT outer edge) */}
             <div className="space-y-3 border-t border-border pt-4">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Top Bar (Song Name)
+                Inner Gold Border &amp; Fabric
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <ColorInput
-                  label="Bar BG"
-                  value={settings.bannerTopBg}
-                  onChange={(val) => onChange({ bannerTopBg: val })}
-                />
-                <ColorInput
-                  label="Text"
-                  value={settings.bannerTopText}
-                  onChange={(val) => onChange({ bannerTopText: val })}
-                />
-              </div>
+              <Switch
+                label="Inner Inset Border"
+                description="Line sits inside the ribbon, not on the outer edge"
+                checked={settings.bannerInnerBorder}
+                onChange={(checked) => onChange({ bannerInnerBorder: checked })}
+              />
+              {settings.bannerInnerBorder && (
+                <div className="space-y-3 border-l-2 border-primary/30 pl-3">
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] text-muted-foreground">
+                      Metallic Presets
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { hex: '#f5c84c', title: 'Royal Gold' },
+                        { hex: '#fde68a', title: 'Champagne Gold' },
+                        { hex: '#f2b5a4', title: 'Rose Gold' },
+                        { hex: '#e2e8f0', title: 'Silver' },
+                        { hex: '#ffffff', title: 'Crisp White' },
+                      ].map((s) => (
+                        <button
+                          key={s.hex}
+                          type="button"
+                          title={s.title}
+                          onClick={() => onChange({ bannerBorderColor: s.hex })}
+                          className={`h-6 w-6 rounded-full border transition-transform hover:scale-110 ${
+                            settings.bannerBorderColor.toLowerCase() === s.hex
+                              ? 'border-white ring-2 ring-primary'
+                              : 'border-zinc-700'
+                          }`}
+                          style={{ backgroundColor: s.hex }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                  <ColorInput
+                    label="Border Color"
+                    value={settings.bannerBorderColor}
+                    onChange={(val) => onChange({ bannerBorderColor: val })}
+                  />
+                  <div className="grid grid-cols-3 gap-1">
+                    {(
+                      [
+                        { id: 'solid', label: 'Solid' },
+                        { id: 'dashed', label: 'Stitched' },
+                        { id: 'double', label: 'Double' },
+                      ] as { id: BannerBorderStyle; label: string }[]
+                    ).map((bs) => (
+                      <button
+                        key={bs.id}
+                        type="button"
+                        onClick={() => onChange({ bannerBorderStyle: bs.id })}
+                        className={`rounded border py-1 text-[10px] font-medium transition-colors ${
+                          settings.bannerBorderStyle === bs.id
+                            ? 'border-primary bg-primary/15 text-primary'
+                            : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        {bs.label}
+                      </button>
+                    ))}
+                  </div>
+                  <Slider
+                    label="Inset from Edge"
+                    value={settings.bannerBorderInset}
+                    min={4}
+                    max={24}
+                    step={1}
+                    displayValue={`${settings.bannerBorderInset}px`}
+                    onChange={(val) => onChange({ bannerBorderInset: val }, true)}
+                  />
+                  <Slider
+                    label="Line Thickness"
+                    value={settings.bannerBorderWidth}
+                    min={1}
+                    max={6}
+                    step={0.5}
+                    displayValue={`${settings.bannerBorderWidth}px`}
+                    onChange={(val) => onChange({ bannerBorderWidth: val }, true)}
+                  />
+                </div>
+              )}
+
+              <Switch
+                label="Satin Woven Texture"
+                description="Subtle ribbon ribs & sheen on fabric styles"
+                checked={settings.bannerShowTexture}
+                onChange={(checked) => onChange({ bannerShowTexture: checked })}
+              />
             </div>
 
+            {/* Individual Bar Colors */}
             <div className="space-y-3 border-t border-border pt-4">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                 Main Bar (Current Lyric)
@@ -562,8 +861,31 @@ export const DisplaySettingsPanel: React.FC<DisplaySettingsPanelProps> = ({
 
             <div className="space-y-3 border-t border-border pt-4">
               <Switch
+                label="Show Song Name Bar"
+                description="Top ribbon with song title"
+                checked={settings.bannerShowTopBar}
+                onChange={(checked) => onChange({ bannerShowTopBar: checked })}
+              />
+              {settings.bannerShowTopBar && (
+                <div className="grid grid-cols-2 gap-2">
+                  <ColorInput
+                    label="Bar BG"
+                    value={settings.bannerTopBg}
+                    onChange={(val) => onChange({ bannerTopBg: val })}
+                  />
+                  <ColorInput
+                    label="Text"
+                    value={settings.bannerTopText}
+                    onChange={(val) => onChange({ bannerTopText: val })}
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-3 border-t border-border pt-4">
+              <Switch
                 label="Show Next Lyric Bar"
-                description="Tier 3 ribbon showing upcoming lyric"
+                description="Bottom ribbon with upcoming lyric"
                 checked={settings.bannerShowNextBar}
                 onChange={(checked) => onChange({ bannerShowNextBar: checked })}
               />
@@ -584,21 +906,30 @@ export const DisplaySettingsPanel: React.FC<DisplaySettingsPanelProps> = ({
             </div>
 
             <div className="space-y-3 border-t border-border pt-4">
-              <Switch
-                label="Left Play Triangle Accent"
-                checked={settings.bannerShowAccent}
-                onChange={(checked) => onChange({ bannerShowAccent: checked })}
-              />
-              {settings.bannerShowAccent && (
-                <ColorInput
-                  label="Accent Color"
-                  value={settings.bannerAccentColor}
-                  onChange={(val) => onChange({ bannerAccentColor: val })}
-                />
+              {(settings.bannerStyle === 'broadcast' ||
+                settings.bannerStyle === 'glass-card') && (
+                <>
+                  <Switch
+                    label={
+                      settings.bannerStyle === 'glass-card'
+                        ? 'Left Glow Bar Accent'
+                        : 'Left Play Triangle Accent'
+                    }
+                    checked={settings.bannerShowAccent}
+                    onChange={(checked) => onChange({ bannerShowAccent: checked })}
+                  />
+                  {settings.bannerShowAccent && (
+                    <ColorInput
+                      label="Accent Color"
+                      value={settings.bannerAccentColor}
+                      onChange={(val) => onChange({ bannerAccentColor: val })}
+                    />
+                  )}
+                </>
               )}
               <Switch
                 label="Banner Drop Shadow"
-                description="Depth shadow under the ribbons"
+                description="Depth shadow under the ribbon"
                 checked={settings.bannerShadow}
                 onChange={(checked) => onChange({ bannerShadow: checked })}
               />
