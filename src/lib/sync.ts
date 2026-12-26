@@ -2,16 +2,22 @@ import {
   DEFAULT_DISPLAY_SETTINGS,
   DEFAULT_PRESENTATION_STATE,
   PresentationState,
+  Song,
 } from '../types';
 
 const STATE_KEY = 'afm_lyrics_presentation_state_v1';
+const SONGS_KEY = 'afm_lyrics_songs_v1';
 const CHANNEL_NAME = 'afm_lyrics_live_channel';
 
 export type SyncMode = 'local' | 'server';
+export type ClientRole = 'admin' | 'singer' | 'display';
 
 interface SyncCallbacks {
+  role?: ClientRole;
   onState: (state: PresentationState, authoritative?: boolean) => void;
+  onSongs?: (songs: Song[], revision?: number) => void;
   onModeChange?: (mode: SyncMode) => void;
+  onPermissionDenied?: (message: string) => void;
 }
 
 export function normalizePresentationState(
@@ -22,6 +28,8 @@ export function normalizePresentationState(
     bootId: typeof raw.bootId === 'string' ? raw.bootId : undefined,
     isLive: Boolean(raw.isLive),
     activeCue: raw.activeCue ?? null,
+    singerControlEnabled:
+      typeof raw.singerControlEnabled === 'boolean' ? raw.singerControlEnabled : true,
     settings: {
       ...DEFAULT_DISPLAY_SETTINGS,
       ...(raw.settings && typeof raw.settings === 'object' ? raw.settings : {}),
@@ -50,15 +58,19 @@ export function savePresentationStateLocal(state: PresentationState): void {
   }
 }
 
+function saveSongsCache(songs: Song[]): void {
+  try {
+    localStorage.setItem(SONGS_KEY, JSON.stringify(songs));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
 /**
- * Dual-mode real-time sync:
+ * Dual-mode real-time sync for BOTH presentation state AND shared song library:
  * 1. Instant local same-browser sync via BroadcastChannel + localStorage events.
- * 2. Resilient cross-device Server-Sent Events (SSE) + POST sync when hosted with
- *    `npm start` (Render / LAN / VPS), handling:
- *      - Slow free-tier cold starts (8s health check + retry)
- *      - Server restarts (`bootId` reset so stale localStorage revisions never lock out)
- *      - Tab wake-up / phone unlock (`visibilitychange` pull)
- *      - Clean throttled drag/slider updates without dropping the final state
+ * 2. Resilient cross-device Server-Sent Events (SSE) + REST API sync when hosted with
+ *    `npm start` (Render / LAN / VPS).
  */
 export class PresentationSync {
   private channel: BroadcastChannel | null = null;
@@ -66,6 +78,7 @@ export class PresentationSync {
   private mode: SyncMode = 'local';
   private senderId = `client-${Math.random().toString(36).slice(2, 9)}`;
   private callbacks: SyncCallbacks;
+  private role: ClientRole;
   private postTimer: number | null = null;
   private retryTimer: number | null = null;
   private pendingPostState: PresentationState | null = null;
@@ -74,12 +87,23 @@ export class PresentationSync {
 
   constructor(callbacks: SyncCallbacks) {
     this.callbacks = callbacks;
+    this.role = callbacks.role ?? 'admin';
 
     if (typeof BroadcastChannel !== 'undefined') {
       this.channel = new BroadcastChannel(CHANNEL_NAME);
       this.channel.onmessage = (event) => {
-        const msg = event.data as { senderId?: string; state?: PresentationState };
-        if (msg?.state && msg.senderId !== this.senderId) {
+        const msg = event.data as {
+          type?: string;
+          senderId?: string;
+          state?: PresentationState;
+          songs?: Song[];
+        };
+        if (msg?.senderId === this.senderId) return;
+        if (msg?.type === 'songs' && Array.isArray(msg.songs)) {
+          this.callbacks.onSongs?.(msg.songs);
+          return;
+        }
+        if (msg?.state) {
           this.callbacks.onState(normalizePresentationState(msg.state), false);
         }
       };
@@ -90,11 +114,28 @@ export class PresentationSync {
     void this.detectServer();
   }
 
+  getSenderId(): string {
+    return this.senderId;
+  }
+
+  getMode(): SyncMode {
+    return this.mode;
+  }
+
   private handleStorage = (e: StorageEvent) => {
     if (e.key === STATE_KEY && e.newValue) {
       try {
         const state = JSON.parse(e.newValue) as PresentationState;
         this.callbacks.onState(normalizePresentationState(state), false);
+      } catch {
+        // Ignore malformed payloads
+      }
+    } else if (e.key === SONGS_KEY && e.newValue && this.callbacks.onSongs) {
+      try {
+        const songs = JSON.parse(e.newValue) as Song[];
+        if (Array.isArray(songs)) {
+          this.callbacks.onSongs(songs);
+        }
       } catch {
         // Ignore malformed payloads
       }
@@ -105,6 +146,9 @@ export class PresentationSync {
     if (document.visibilityState === 'visible' && !this.disposed) {
       if (this.mode === 'server') {
         void this.pullServerState();
+        if (this.callbacks.onSongs) {
+          void this.pullServerSongs();
+        }
       } else {
         void this.detectServer();
       }
@@ -141,7 +185,6 @@ export class PresentationSync {
       if (!stateRes.ok || this.disposed) return;
       const rawServerState = (await stateRes.json()) as Partial<PresentationState>;
       if (rawServerState && typeof rawServerState === 'object') {
-        // Only overwrite local default on fresh server if server has state, OR if bootId changed
         const hasServerActivity =
           typeof rawServerState.revision === 'number' && rawServerState.revision > 0;
         const bootChanged =
@@ -156,6 +199,21 @@ export class PresentationSync {
       }
     } catch {
       // Transient network hiccup — SSE retry will recover
+    }
+  }
+
+  private async pullServerSongs() {
+    if (!this.callbacks.onSongs) return;
+    try {
+      const res = await fetch('/api/songs', { cache: 'no-store' });
+      if (!res.ok || this.disposed) return;
+      const data = (await res.json()) as { songs?: Song[]; revision?: number };
+      if (Array.isArray(data.songs)) {
+        saveSongsCache(data.songs);
+        this.callbacks.onSongs(data.songs, data.revision);
+      }
+    } catch {
+      // Ignore transient hiccup
     }
   }
 
@@ -175,12 +233,25 @@ export class PresentationSync {
     es.onmessage = (event) => {
       try {
         const payload = JSON.parse(event.data) as {
+          type?: string;
           senderId?: string;
           state?: Partial<PresentationState>;
+          songs?: Song[];
+          songsRevision?: number;
         };
+        if (payload.senderId && payload.senderId === this.senderId) return;
+
+        // Shared song library update
+        if (
+          (payload.type === 'songs' || payload.type === 'init') &&
+          Array.isArray(payload.songs) &&
+          this.callbacks.onSongs
+        ) {
+          saveSongsCache(payload.songs);
+          this.callbacks.onSongs(payload.songs, payload.songsRevision);
+        }
+
         if (!payload?.state) return;
-        if (payload.senderId === this.senderId) return;
-        // Ignore untouched fresh server state (revision 0) unless our bootId changed
         const rev = typeof payload.state.revision === 'number' ? payload.state.revision : 0;
         const bootChanged =
           Boolean(payload.state.bootId) &&
@@ -219,12 +290,11 @@ export class PresentationSync {
       this.mode = 'server';
       this.callbacks.onModeChange?.('server');
 
-      await this.pullServerState();
+      await Promise.all([this.pullServerState(), this.pullServerSongs()]);
       this.openStream();
     } catch {
       this.mode = 'local';
       this.callbacks.onModeChange?.('local');
-      // Retry gently up to 2 times in case a hosted container (e.g. Render) is waking up
       if (attempt < 2 && !this.disposed) {
         this.retryTimer = window.setTimeout(() => {
           void this.detectServer(attempt + 1);
@@ -239,7 +309,7 @@ export class PresentationSync {
       : state;
 
     savePresentationStateLocal(stamped);
-    this.channel?.postMessage({ senderId: this.senderId, state: stamped });
+    this.channel?.postMessage({ type: 'state', senderId: this.senderId, state: stamped });
 
     if (this.mode === 'server') {
       if (throttleServer) {
@@ -254,7 +324,6 @@ export class PresentationSync {
           }, 55);
         }
       } else {
-        // Cancel any older throttled write so the immediate write always wins
         if (this.postTimer !== null) {
           window.clearTimeout(this.postTimer);
           this.postTimer = null;
@@ -265,13 +334,120 @@ export class PresentationSync {
     }
   }
 
+  broadcastSongsLocal(songs: Song[]) {
+    saveSongsCache(songs);
+    this.channel?.postMessage({ type: 'songs', senderId: this.senderId, songs });
+  }
+
+  async saveSong(song: Song): Promise<Song[] | null> {
+    if (this.mode !== 'server') return null;
+    try {
+      const res = await fetch('/api/songs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ senderId: this.senderId, song }),
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as { songs?: Song[] };
+      if (Array.isArray(data.songs)) {
+        saveSongsCache(data.songs);
+        return data.songs;
+      }
+    } catch {
+      // Offline fallback already saved locally
+    }
+    return null;
+  }
+
+  async updateSong(song: Song): Promise<Song[] | null> {
+    if (this.mode !== 'server') return null;
+    try {
+      const res = await fetch(`/api/songs/${encodeURIComponent(song.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ senderId: this.senderId, song }),
+      });
+      if (res.status === 404) {
+        return this.saveSong(song);
+      }
+      if (!res.ok) return null;
+      const data = (await res.json()) as { songs?: Song[] };
+      if (Array.isArray(data.songs)) {
+        saveSongsCache(data.songs);
+        return data.songs;
+      }
+    } catch {
+      // Ignore
+    }
+    return null;
+  }
+
+  async deleteSong(songId: string): Promise<Song[] | null> {
+    if (this.mode !== 'server') return null;
+    try {
+      const res = await fetch(
+        `/api/songs/${encodeURIComponent(songId)}?senderId=${encodeURIComponent(this.senderId)}`,
+        { method: 'DELETE' }
+      );
+      if (!res.ok) return null;
+      const data = (await res.json()) as { songs?: Song[] };
+      if (Array.isArray(data.songs)) {
+        saveSongsCache(data.songs);
+        return data.songs;
+      }
+    } catch {
+      // Ignore
+    }
+    return null;
+  }
+
+  async importSongs(
+    songsToImport: Song[]
+  ): Promise<{ songs: Song[]; added: number; updated: number } | null> {
+    if (this.mode !== 'server' || songsToImport.length === 0) return null;
+    try {
+      const res = await fetch('/api/songs/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ senderId: this.senderId, songs: songsToImport }),
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as {
+        songs?: Song[];
+        added?: number;
+        updated?: number;
+      };
+      if (Array.isArray(data.songs)) {
+        saveSongsCache(data.songs);
+        return {
+          songs: data.songs,
+          added: data.added ?? 0,
+          updated: data.updated ?? 0,
+        };
+      }
+    } catch {
+      // Ignore
+    }
+    return null;
+  }
+
   private async postToServer(state: PresentationState) {
     try {
       const res = await fetch('/api/presentation/state', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ senderId: this.senderId, state }),
+        body: JSON.stringify({
+          senderId: this.senderId,
+          role: this.role,
+          state,
+        }),
       });
+      if (res.status === 403) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        this.callbacks.onPermissionDenied?.(err.error || 'Remote control is paused by Admin');
+        void this.pullServerState();
+        return;
+      }
       if (res.ok) {
         const ack = (await res.json()) as { bootId?: string; revision?: number };
         if (ack.bootId) {

@@ -141,6 +141,7 @@ export interface PresentationState {
   bootId?: string;
   isLive: boolean;
   activeCue: LiveCuePayload | null;
+  singerControlEnabled?: boolean;
   settings: DisplaySettings;
   revision: number;
   updatedAt: number;
@@ -533,6 +534,7 @@ export const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
 export const DEFAULT_PRESENTATION_STATE: PresentationState = {
   isLive: false,
   activeCue: null,
+  singerControlEnabled: true,
   settings: DEFAULT_DISPLAY_SETTINGS,
   revision: 0,
   updatedAt: Date.now(),

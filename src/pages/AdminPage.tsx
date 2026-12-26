@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Check,
   ChevronLeft,
   Clock,
+  Copy,
   Download,
   ExternalLink,
   Grid,
@@ -11,6 +13,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Share2,
   SlidersHorizontal,
   Trash2,
   Upload,
@@ -37,6 +40,7 @@ import { loadPresentationState, PresentationSync, SyncMode } from '../lib/sync';
 import { DisplayStage } from '../components/DisplayStage';
 import { DisplaySettingsPanel } from '../components/DisplaySettingsPanel';
 import { SongModal } from '../components/SongModal';
+import { Switch } from '../components/ui/Controls';
 
 type MobileTab = 'lyrics' | 'preview' | 'settings';
 
@@ -63,6 +67,8 @@ export const AdminPage: React.FC = () => {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const [showGrid, setShowGrid] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
   const [mobileTab, setMobileTab] = useState<MobileTab>('lyrics');
   const [syncMode, setSyncMode] = useState<SyncMode>('local');
   const [toast, setToast] = useState<string | null>(null);
@@ -74,6 +80,9 @@ export const AdminPage: React.FC = () => {
   const syncRef = useRef<PresentationSync | null>(null);
   const stateRef = useRef<PresentationState>(presentation);
   stateRef.current = presentation;
+  const songsRef = useRef<Song[]>(songs);
+  songsRef.current = songs;
+  const migratedLocalRef = useRef(false);
   const importInputRef = useRef<HTMLInputElement>(null);
   const activeCueBtnRef = useRef<HTMLButtonElement>(null);
 
@@ -87,12 +96,52 @@ export const AdminPage: React.FC = () => {
   useEffect(() => {
     document.title = 'AFMLyrics — Admin Console';
     const sync = new PresentationSync({
+      role: 'admin',
       onState: (next, authoritative) => {
         setPresentation((prev) =>
           authoritative || next.bootId !== prev.bootId || next.revision >= prev.revision
             ? next
             : prev
         );
+      },
+      onSongs: (serverSongs) => {
+        const SYNCED_FLAG = 'afm_lyrics_server_synced_v1';
+        // One-time auto-migration ONLY for devices upgrading from local-only storage
+        if (!migratedLocalRef.current) {
+          migratedLocalRef.current = true;
+          const hasSyncedBefore = (() => {
+            try {
+              return localStorage.getItem(SYNCED_FLAG) === '1';
+            } catch {
+              return true;
+            }
+          })();
+          if (!hasSyncedBefore) {
+            const serverIds = new Set(serverSongs.map((s) => s.id));
+            const customLocalMissing = songsRef.current.filter(
+              (s) => !s.id.startsWith('seed-') && !serverIds.has(s.id)
+            );
+            try {
+              localStorage.setItem(SYNCED_FLAG, '1');
+            } catch {
+              // Ignore
+            }
+            if (customLocalMissing.length > 0) {
+              void sync.importSongs(customLocalMissing).then((res) => {
+                if (res) {
+                  setSongs(res.songs);
+                  saveSongs(res.songs);
+                  showToast(
+                    `Synced ${customLocalMissing.length} local song(s) to all devices`
+                  );
+                }
+              });
+              return;
+            }
+          }
+        }
+        setSongs(serverSongs);
+        saveSongs(serverSongs);
       },
       onModeChange: (mode) => setSyncMode(mode),
     });
@@ -101,7 +150,7 @@ export const AdminPage: React.FC = () => {
       sync.dispose();
       syncRef.current = null;
     };
-  }, []);
+  }, [showToast]);
 
   const broadcastState = useCallback(
     (updater: (prev: PresentationState) => PresentationState, throttle = false) => {
@@ -249,17 +298,18 @@ export const AdminPage: React.FC = () => {
       if (nextCustomLines !== undefined) setCustomLines(nextCustomLines);
       if (!selectedSong) return;
 
+      const updatedSong: Song = {
+        ...selectedSong,
+        preferredFormat: nextMode,
+        customLinesPerSlide: effectiveCustom,
+      };
       const updatedSongs = songs.map((s) =>
-        s.id === selectedSong.id
-          ? {
-              ...s,
-              preferredFormat: nextMode,
-              customLinesPerSlide: effectiveCustom,
-            }
-          : s
+        s.id === selectedSong.id ? updatedSong : s
       );
       setSongs(updatedSongs);
       saveSongs(updatedSongs);
+      syncRef.current?.broadcastSongsLocal(updatedSongs);
+      void syncRef.current?.updateSong(updatedSong);
 
       // If this song is currently live, cleanly remap the live cue & next lyric ONCE
       const active = stateRef.current.activeCue;
@@ -350,12 +400,27 @@ export const AdminPage: React.FC = () => {
   }) => {
     const now = Date.now();
     if (data.id) {
-      const updated = songs.map((s) =>
-        s.id === data.id ? { ...s, ...data, updatedAt: now } : s
-      );
+      const existing = songs.find((s) => s.id === data.id);
+      const updatedSong: Song = {
+        ...(existing ?? {
+          id: data.id,
+          createdAt: now,
+        }),
+        ...data,
+        id: data.id,
+        updatedAt: now,
+      };
+      const updated = songs.map((s) => (s.id === data.id ? updatedSong : s));
       setSongs(updated);
       saveSongs(updated);
-      showToast('Song updated');
+      syncRef.current?.broadcastSongsLocal(updated);
+      void syncRef.current?.updateSong(updatedSong).then((serverSongs) => {
+        if (serverSongs) {
+          setSongs(serverSongs);
+          saveSongs(serverSongs);
+        }
+      });
+      showToast('Song updated & synced');
     } else {
       const newSong: Song = {
         id: `song-${now}-${Math.random().toString(36).slice(2, 6)}`,
@@ -370,8 +435,19 @@ export const AdminPage: React.FC = () => {
       const updated = [newSong, ...songs];
       setSongs(updated);
       saveSongs(updated);
+      syncRef.current?.broadcastSongsLocal(updated);
+      void syncRef.current?.saveSong(newSong).then((serverSongs) => {
+        if (serverSongs) {
+          setSongs(serverSongs);
+          saveSongs(serverSongs);
+        }
+      });
       selectSong(newSong);
-      showToast('Song added to library');
+      showToast(
+        syncMode === 'server'
+          ? 'Song saved & synced to all devices'
+          : 'Song added locally'
+      );
     }
   };
 
@@ -379,6 +455,13 @@ export const AdminPage: React.FC = () => {
     const updated = songs.filter((s) => s.id !== songId);
     setSongs(updated);
     saveSongs(updated);
+    syncRef.current?.broadcastSongsLocal(updated);
+    void syncRef.current?.deleteSong(songId).then((serverSongs) => {
+      if (serverSongs) {
+        setSongs(serverSongs);
+        saveSongs(serverSongs);
+      }
+    });
     setConfirmDeleteId(null);
     if (selectedSongId === songId) {
       setSelectedSongId(null);
@@ -409,9 +492,30 @@ export const AdminPage: React.FC = () => {
       ];
       setSongs(merged);
       saveSongs(merged);
-      showToast(`Imported ${imported.length} song(s)`);
+      syncRef.current?.broadcastSongsLocal(merged);
+      void syncRef.current?.importSongs(imported).then((res) => {
+        if (res) {
+          setSongs(res.songs);
+          saveSongs(res.songs);
+        }
+      });
+      showToast(`Imported & synced ${imported.length} song(s)`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to import JSON');
+    }
+  };
+
+  const singerUrl =
+    typeof window !== 'undefined' ? `${window.location.origin}/singer` : '/singer';
+
+  const copySingerUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(singerUrl);
+      setCopiedLink(true);
+      showToast('Singer link copied');
+      window.setTimeout(() => setCopiedLink(false), 1800);
+    } catch {
+      showToast('Copy failed — select the link manually');
     }
   };
 
@@ -850,6 +954,15 @@ export const AdminPage: React.FC = () => {
             </button>
             <button
               type="button"
+              onClick={() => setShareModalOpen(true)}
+              title="Share Singer Remote link"
+              className="flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-primary/60 hover:text-primary"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Singers</span>
+            </button>
+            <button
+              type="button"
               onClick={openDisplayWindow}
               className="flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-primary/60 hover:text-primary"
             >
@@ -1016,6 +1129,95 @@ export const AdminPage: React.FC = () => {
         onClose={() => setSongModalOpen(false)}
         onSave={handleSaveSong}
       />
+
+      {/* SHARE SINGER REMOTE MODAL */}
+      {shareModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setShareModalOpen(false);
+          }}
+        >
+          <div className="w-full max-w-md overflow-hidden rounded-xl border border-border bg-card shadow-2xl">
+            <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
+              <div>
+                <h2 className="text-sm font-semibold text-foreground">
+                  Share Singer Remote
+                </h2>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  Send this link to singers or worship volunteers.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShareModalOpen(false)}
+                className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4 p-5">
+              <div className="rounded-lg border border-border bg-background/80 p-3 text-xs leading-relaxed text-zinc-300">
+                People opening this link see <span className="font-semibold text-primary">only the song list and clickable lyric lines</span> — no editing, no deleting, and no display or banner settings.
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="block text-[11px] font-medium text-muted-foreground">
+                  Singer Link
+                </span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={singerUrl}
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="w-full rounded-md border border-border bg-background px-3 py-2 font-mono text-xs text-foreground outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void copySingerUrl()}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground hover:opacity-90"
+                  >
+                    {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedLink ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="border-t border-border pt-3">
+                <Switch
+                  label="Allow Singers to Control Display"
+                  description="Turn off during sermon/announcements to temporarily pause remote clicks"
+                  checked={presentation.singerControlEnabled !== false}
+                  onChange={(checked) =>
+                    broadcastState((prev) => ({
+                      ...prev,
+                      singerControlEnabled: checked,
+                    }))
+                  }
+                />
+              </div>
+
+              <div className="flex items-center justify-between border-t border-border pt-3">
+                <span className="text-[11px] text-muted-foreground">
+                  {syncMode === 'server'
+                    ? 'Synced live across all devices'
+                    : 'Local mode (start server for multi-device sync)'}
+                </span>
+                <a
+                  href="/singer"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground hover:border-primary/60 hover:text-primary"
+                >
+                  Open <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* SUBTLE TOAST */}
       {toast && (
