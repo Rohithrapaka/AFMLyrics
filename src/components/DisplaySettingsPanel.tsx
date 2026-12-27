@@ -1082,22 +1082,68 @@ export const DisplaySettingsPanel: React.FC<DisplaySettingsPanelProps> = ({
 
         {tab === 'bg' && (
           <>
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <label className="block text-xs font-medium text-foreground">
-                Background Type
+                Background Option
               </label>
-              <select
-                value={settings.backgroundType}
-                onChange={(e) =>
-                  onChange({ backgroundType: e.target.value as BackgroundType })
-                }
-                className="w-full rounded-md border border-border bg-background px-2.5 py-2 text-xs text-foreground focus:border-primary focus:outline-none"
-              >
-                <option value="solid">Solid Color</option>
-                <option value="gradient">Gradient</option>
-                <option value="image">Image</option>
-                <option value="transparent">Transparent (OBS Overlay)</option>
-              </select>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    {
+                      id: 'solid',
+                      label: 'Solid Color',
+                      preview: (
+                        <span
+                          className="h-5 w-7 shrink-0 rounded border border-white/15"
+                          style={{ backgroundColor: settings.bgColor || '#000000' }}
+                        />
+                      ),
+                    },
+                    {
+                      id: 'gradient',
+                      label: 'Gradient',
+                      preview: (
+                        <span
+                          className="h-5 w-7 shrink-0 rounded border border-white/15"
+                          style={{
+                            backgroundImage: `linear-gradient(${settings.gradDirection}, ${settings.gradStart}, ${settings.gradEnd})`,
+                          }}
+                        />
+                      ),
+                    },
+                    {
+                      id: 'transparent',
+                      label: 'Transparent',
+                      preview: (
+                        <span className="checkerboard-bg h-5 w-7 shrink-0 rounded border border-white/20" />
+                      ),
+                    },
+                    {
+                      id: 'image',
+                      label: 'Image',
+                      preview: (
+                        <span className="flex h-5 w-7 shrink-0 items-center justify-center rounded border border-white/15 bg-zinc-900 text-muted-foreground">
+                          <ImageIcon className="h-3 w-3" />
+                        </span>
+                      ),
+                    },
+                  ] as { id: BackgroundType; label: string; preview: React.ReactNode }[]
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onChange({ backgroundType: opt.id })}
+                    className={`flex items-center gap-2 rounded-md border px-2.5 py-2 text-xs font-medium transition-colors ${
+                      settings.backgroundType === opt.id
+                        ? 'border-primary bg-primary/15 text-primary'
+                        : 'border-border bg-background text-zinc-200 hover:border-zinc-600'
+                    }`}
+                  >
+                    {opt.preview}
+                    <span className="truncate">{opt.label}</span>
+                  </button>
+                ))}
+              </div>
             </div>
 
             {settings.backgroundType === 'solid' && (
@@ -1117,6 +1163,8 @@ export const DisplaySettingsPanel: React.FC<DisplaySettingsPanelProps> = ({
                       { hex: '#09090b', title: 'Charcoal' },
                       { hex: '#0f172a', title: 'Deep Navy' },
                       { hex: '#1e1b4b', title: 'Midnight' },
+                      { hex: '#450a0a', title: 'Deep Crimson' },
+                      { hex: '#022c22', title: 'Deep Emerald' },
                       { hex: '#00ff00', title: 'Green Screen' },
                       { hex: '#0000ff', title: 'Blue Screen' },
                     ].map((s) => (
@@ -1140,6 +1188,43 @@ export const DisplaySettingsPanel: React.FC<DisplaySettingsPanelProps> = ({
 
             {settings.backgroundType === 'gradient' && (
               <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <span className="text-[11px] text-muted-foreground">
+                    Quick Gradients
+                  </span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[
+                      { name: 'Midnight', start: '#09090b', end: '#1e1b4b', dir: '135deg' as GradientDirection },
+                      { name: 'Crimson', start: '#450a0a', end: '#09090b', dir: 'to bottom' as GradientDirection },
+                      { name: 'Royal', start: '#172554', end: '#020617', dir: '135deg' as GradientDirection },
+                      { name: 'Emerald', start: '#064e3b', end: '#022c22', dir: '135deg' as GradientDirection },
+                      { name: 'Violet', start: '#3b0764', end: '#09090b', dir: '135deg' as GradientDirection },
+                      { name: 'Warm Gold', start: '#78350f', end: '#0c0a09', dir: 'to bottom' as GradientDirection },
+                    ].map((g) => (
+                      <button
+                        key={g.name}
+                        type="button"
+                        onClick={() =>
+                          onChange({
+                            backgroundType: 'gradient',
+                            gradStart: g.start,
+                            gradEnd: g.end,
+                            gradDirection: g.dir,
+                          })
+                        }
+                        className="flex flex-col items-center gap-1 rounded-md border border-border bg-background p-1.5 text-[10px] text-zinc-300 transition-colors hover:border-primary/70"
+                      >
+                        <span
+                          className="h-6 w-full rounded-sm border border-white/10"
+                          style={{
+                            backgroundImage: `linear-gradient(${g.dir}, ${g.start}, ${g.end})`,
+                          }}
+                        />
+                        <span>{g.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <ColorInput
                   label="Start Color"
                   value={settings.gradStart}

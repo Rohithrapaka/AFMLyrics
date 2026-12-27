@@ -7,6 +7,7 @@ export interface Song {
   title: string;
   singers: string;
   language: SongLanguage;
+  songDate?: string; // YYYY-MM-DD
   lyrics: string;
   preferredFormat?: FormatMode;
   customLinesPerSlide?: number;

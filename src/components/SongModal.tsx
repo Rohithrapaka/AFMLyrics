@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { Song, SongLanguage } from '../types';
 import { buildCues, hasExplicitHeaders } from '../lib/lyricsParser';
+import { getTodayIsoDate } from '../lib/storage';
 
 interface SongModalProps {
   open: boolean;
@@ -12,6 +13,7 @@ interface SongModalProps {
     title: string;
     singers: string;
     language: SongLanguage;
+    songDate?: string;
     lyrics: string;
   }) => void;
 }
@@ -38,6 +40,7 @@ export const SongModal: React.FC<SongModalProps> = ({
   const [title, setTitle] = useState('');
   const [singers, setSingers] = useState('');
   const [language, setLanguage] = useState<SongLanguage>('Telugu');
+  const [songDate, setSongDate] = useState<string>(() => getTodayIsoDate());
   const [lyrics, setLyrics] = useState('');
   const [error, setError] = useState('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -48,11 +51,13 @@ export const SongModal: React.FC<SongModalProps> = ({
       setTitle(editingSong.title);
       setSingers(editingSong.singers);
       setLanguage(editingSong.language);
+      setSongDate(editingSong.songDate || getTodayIsoDate());
       setLyrics(editingSong.lyrics);
     } else {
       setTitle('');
       setSingers('');
       setLanguage('Telugu');
+      setSongDate(getTodayIsoDate());
       setLyrics('');
     }
     setError('');
@@ -105,6 +110,7 @@ export const SongModal: React.FC<SongModalProps> = ({
       title: title.trim(),
       singers: singers.trim(),
       language,
+      songDate: songDate || undefined,
       lyrics: lyrics.trim(),
     });
     onClose();
@@ -143,8 +149,8 @@ export const SongModal: React.FC<SongModalProps> = ({
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className="space-y-1.5">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <label className="space-y-1.5 sm:col-span-1">
               <span className="text-xs font-medium text-foreground">Song Name *</span>
               <input
                 type="text"
@@ -156,7 +162,7 @@ export const SongModal: React.FC<SongModalProps> = ({
               />
             </label>
 
-            <label className="space-y-1.5">
+            <label className="space-y-1.5 sm:col-span-1">
               <span className="text-xs font-medium text-foreground">Singers</span>
               <input
                 type="text"
@@ -164,6 +170,16 @@ export const SongModal: React.FC<SongModalProps> = ({
                 onChange={(e) => setSingers(e.target.value)}
                 placeholder="e.g. AFM Worship Team"
                 className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-zinc-600 focus:border-primary focus:outline-none"
+              />
+            </label>
+
+            <label className="space-y-1.5 sm:col-span-1">
+              <span className="text-xs font-medium text-foreground">Date</span>
+              <input
+                type="date"
+                value={songDate}
+                onChange={(e) => setSongDate(e.target.value)}
+                className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground [color-scheme:dark] focus:border-primary focus:outline-none"
               />
             </label>
           </div>

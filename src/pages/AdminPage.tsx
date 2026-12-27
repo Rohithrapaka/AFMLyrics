@@ -30,11 +30,17 @@ import {
 import { buildCues, hasExplicitHeaders } from '../lib/lyricsParser';
 import {
   exportSongsJson,
+  formatSongDate,
   importSongsJson,
+  loadDeletedSongIds,
   loadRecentSongIds,
   loadSongs,
+  markSongDeleted,
+  mergeSongLibraries,
+  saveDeletedSongIds,
   saveRecentSongIds,
   saveSongs,
+  unmarkSongDeleted,
 } from '../lib/storage';
 import { loadPresentationState, PresentationSync, SyncMode } from '../lib/sync';
 import { DisplayStage } from '../components/DisplayStage';
@@ -82,7 +88,6 @@ export const AdminPage: React.FC = () => {
   stateRef.current = presentation;
   const songsRef = useRef<Song[]>(songs);
   songsRef.current = songs;
-  const migratedLocalRef = useRef(false);
   const importInputRef = useRef<HTMLInputElement>(null);
   const activeCueBtnRef = useRef<HTMLButtonElement>(null);
 
@@ -104,44 +109,28 @@ export const AdminPage: React.FC = () => {
             : prev
         );
       },
-      onSongs: (serverSongs) => {
-        const SYNCED_FLAG = 'afm_lyrics_server_synced_v1';
-        // One-time auto-migration ONLY for devices upgrading from local-only storage
-        if (!migratedLocalRef.current) {
-          migratedLocalRef.current = true;
-          const hasSyncedBefore = (() => {
-            try {
-              return localStorage.getItem(SYNCED_FLAG) === '1';
-            } catch {
-              return true;
+      onSongs: (serverSongs, serverDeleted = {}) => {
+        // Non-destructive tombstone merge: NEVER wipes locally saved songs after a refresh or server restart!
+        const localSongs = loadSongs();
+        const localDeleted = loadDeletedSongIds();
+        const { mergedSongs, mergedDeleted, toPushToServer, deletedToPush } =
+          mergeSongLibraries(localSongs, serverSongs, localDeleted, serverDeleted);
+
+        saveDeletedSongIds(mergedDeleted);
+        setSongs(mergedSongs);
+        saveSongs(mergedSongs);
+
+        // If this browser has songs or deletions the server doesn't have yet (e.g. Render restart), restore them automatically
+        if (
+          sync.getMode() === 'server' &&
+          (toPushToServer.length > 0 || Object.keys(deletedToPush).length > 0)
+        ) {
+          void sync.importSongs(toPushToServer, deletedToPush).then((res) => {
+            if (res && toPushToServer.length > 0) {
+              showToast(`Synced ${toPushToServer.length} song(s) to all devices`);
             }
-          })();
-          if (!hasSyncedBefore) {
-            const serverIds = new Set(serverSongs.map((s) => s.id));
-            const customLocalMissing = songsRef.current.filter(
-              (s) => !s.id.startsWith('seed-') && !serverIds.has(s.id)
-            );
-            try {
-              localStorage.setItem(SYNCED_FLAG, '1');
-            } catch {
-              // Ignore
-            }
-            if (customLocalMissing.length > 0) {
-              void sync.importSongs(customLocalMissing).then((res) => {
-                if (res) {
-                  setSongs(res.songs);
-                  saveSongs(res.songs);
-                  showToast(
-                    `Synced ${customLocalMissing.length} local song(s) to all devices`
-                  );
-                }
-              });
-              return;
-            }
-          }
+          });
         }
-        setSongs(serverSongs);
-        saveSongs(serverSongs);
       },
       onModeChange: (mode) => setSyncMode(mode),
     });
@@ -196,7 +185,9 @@ export const AdminPage: React.FC = () => {
         return (
           song.title.toLowerCase().includes(q) ||
           song.singers.toLowerCase().includes(q) ||
-          song.lyrics.toLowerCase().includes(q)
+          song.lyrics.toLowerCase().includes(q) ||
+          (song.songDate ?? '').toLowerCase().includes(q) ||
+          formatSongDate(song.songDate).toLowerCase().includes(q)
         );
       })
       .sort((a, b) => b.updatedAt - a.updatedAt);
@@ -302,13 +293,14 @@ export const AdminPage: React.FC = () => {
         ...selectedSong,
         preferredFormat: nextMode,
         customLinesPerSlide: effectiveCustom,
+        updatedAt: Date.now(),
       };
       const updatedSongs = songs.map((s) =>
         s.id === selectedSong.id ? updatedSong : s
       );
       setSongs(updatedSongs);
       saveSongs(updatedSongs);
-      syncRef.current?.broadcastSongsLocal(updatedSongs);
+      syncRef.current?.broadcastSongsLocal(updatedSongs, loadDeletedSongIds());
       void syncRef.current?.updateSong(updatedSong);
 
       // If this song is currently live, cleanly remap the live cue & next lyric ONCE
@@ -396,6 +388,7 @@ export const AdminPage: React.FC = () => {
     title: string;
     singers: string;
     language: SongLanguage;
+    songDate?: string;
     lyrics: string;
   }) => {
     const now = Date.now();
@@ -410,56 +403,81 @@ export const AdminPage: React.FC = () => {
         id: data.id,
         updatedAt: now,
       };
+      const deletedMap = unmarkSongDeleted(data.id);
       const updated = songs.map((s) => (s.id === data.id ? updatedSong : s));
       setSongs(updated);
       saveSongs(updated);
-      syncRef.current?.broadcastSongsLocal(updated);
-      void syncRef.current?.updateSong(updatedSong).then((serverSongs) => {
-        if (serverSongs) {
-          setSongs(serverSongs);
-          saveSongs(serverSongs);
+      syncRef.current?.broadcastSongsLocal(updated, deletedMap);
+      void syncRef.current?.updateSong(updatedSong).then((res) => {
+        if (res) {
+          const { mergedSongs, mergedDeleted } = mergeSongLibraries(
+            songsRef.current,
+            res.songs,
+            loadDeletedSongIds(),
+            res.deletedIds
+          );
+          saveDeletedSongIds(mergedDeleted);
+          setSongs(mergedSongs);
+          saveSongs(mergedSongs);
         }
       });
-      showToast('Song updated & synced');
+      showToast('Song updated & saved');
     } else {
       const newSong: Song = {
         id: `song-${now}-${Math.random().toString(36).slice(2, 6)}`,
         title: data.title,
         singers: data.singers,
         language: data.language,
+        songDate: data.songDate,
         lyrics: data.lyrics,
         preferredFormat: hasExplicitHeaders(data.lyrics) ? 'grouped' : 'line',
         createdAt: now,
         updatedAt: now,
       };
+      const deletedMap = unmarkSongDeleted(newSong.id);
       const updated = [newSong, ...songs];
       setSongs(updated);
       saveSongs(updated);
-      syncRef.current?.broadcastSongsLocal(updated);
-      void syncRef.current?.saveSong(newSong).then((serverSongs) => {
-        if (serverSongs) {
-          setSongs(serverSongs);
-          saveSongs(serverSongs);
+      syncRef.current?.broadcastSongsLocal(updated, deletedMap);
+      void syncRef.current?.saveSong(newSong).then((res) => {
+        if (res) {
+          const { mergedSongs, mergedDeleted } = mergeSongLibraries(
+            songsRef.current,
+            res.songs,
+            loadDeletedSongIds(),
+            res.deletedIds
+          );
+          saveDeletedSongIds(mergedDeleted);
+          setSongs(mergedSongs);
+          saveSongs(mergedSongs);
         }
       });
       selectSong(newSong);
       showToast(
         syncMode === 'server'
           ? 'Song saved & synced to all devices'
-          : 'Song added locally'
+          : 'Song saved locally'
       );
     }
   };
 
   const handleDeleteSong = (songId: string) => {
+    const deletedMap = markSongDeleted(songId);
     const updated = songs.filter((s) => s.id !== songId);
     setSongs(updated);
     saveSongs(updated);
-    syncRef.current?.broadcastSongsLocal(updated);
-    void syncRef.current?.deleteSong(songId).then((serverSongs) => {
-      if (serverSongs) {
-        setSongs(serverSongs);
-        saveSongs(serverSongs);
+    syncRef.current?.broadcastSongsLocal(updated, deletedMap);
+    void syncRef.current?.deleteSong(songId).then((res) => {
+      if (res) {
+        const { mergedSongs, mergedDeleted } = mergeSongLibraries(
+          songsRef.current,
+          res.songs,
+          loadDeletedSongIds(),
+          res.deletedIds
+        );
+        saveDeletedSongIds(mergedDeleted);
+        setSongs(mergedSongs);
+        saveSongs(mergedSongs);
       }
     });
     setConfirmDeleteId(null);
@@ -485,21 +503,30 @@ export const AdminPage: React.FC = () => {
         showToast('No valid songs found in file');
         return;
       }
-      const existingIds = new Set(songs.map((s) => s.id));
-      const merged = [
-        ...imported.filter((s) => !existingIds.has(s.id)),
-        ...songs,
-      ];
-      setSongs(merged);
-      saveSongs(merged);
-      syncRef.current?.broadcastSongsLocal(merged);
+      const deletedMap = loadDeletedSongIds();
+      for (const s of imported) {
+        delete deletedMap[s.id];
+      }
+      saveDeletedSongIds(deletedMap);
+
+      const { mergedSongs } = mergeSongLibraries(imported, songs, {}, {});
+      setSongs(mergedSongs);
+      saveSongs(mergedSongs);
+      syncRef.current?.broadcastSongsLocal(mergedSongs, deletedMap);
       void syncRef.current?.importSongs(imported).then((res) => {
         if (res) {
-          setSongs(res.songs);
-          saveSongs(res.songs);
+          const merged = mergeSongLibraries(
+            songsRef.current,
+            res.songs,
+            loadDeletedSongIds(),
+            res.deletedIds
+          );
+          saveDeletedSongIds(merged.mergedDeleted);
+          setSongs(merged.mergedSongs);
+          saveSongs(merged.mergedSongs);
         }
       });
-      showToast(`Imported & synced ${imported.length} song(s)`);
+      showToast(`Imported & saved ${imported.length} song(s)`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to import JSON');
     }
@@ -593,7 +620,7 @@ export const AdminPage: React.FC = () => {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search song name, singer, or lyric..."
+                  placeholder="Search song, singer, date, or lyric..."
                   className="w-full rounded-md border border-border bg-background py-2 pl-8 pr-7 text-xs text-foreground placeholder:text-zinc-500 focus:border-primary focus:outline-none"
                 />
                 {searchQuery && (
@@ -708,15 +735,22 @@ export const AdminPage: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="mt-2 flex items-center justify-between">
-                        <span
-                          className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${
-                            LANG_BADGE_COLORS[song.language]
-                          }`}
-                        >
-                          {song.language}
-                        </span>
-                        <span className="font-mono text-[10px] text-muted-foreground">
+                      <div className="mt-2 flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span
+                            className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                              LANG_BADGE_COLORS[song.language]
+                            }`}
+                          >
+                            {song.language}
+                          </span>
+                          {song.songDate && (
+                            <span className="truncate font-mono text-[10px] text-muted-foreground">
+                              {formatSongDate(song.songDate)}
+                            </span>
+                          )}
+                        </div>
+                        <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
                           {hasExplicitHeaders(song.lyrics)
                             ? `${cueCount} sections`
                             : `${cueCount} lines`}
@@ -756,7 +790,7 @@ export const AdminPage: React.FC = () => {
                 <h2 className="text-sm font-semibold leading-snug text-foreground">
                   {selectedSong.title}
                 </h2>
-                <div className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
                   {selectedSong.singers && <span className="truncate">{selectedSong.singers}</span>}
                   <span
                     className={`shrink-0 rounded border px-1.5 py-0.2 text-[10px] font-medium ${
@@ -765,6 +799,11 @@ export const AdminPage: React.FC = () => {
                   >
                     {selectedSong.language}
                   </span>
+                  {selectedSong.songDate && (
+                    <span className="shrink-0 font-mono text-[10px] text-zinc-400">
+                      {formatSongDate(selectedSong.songDate)}
+                    </span>
+                  )}
                 </div>
               </div>
 

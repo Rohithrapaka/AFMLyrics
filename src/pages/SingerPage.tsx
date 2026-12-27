@@ -17,7 +17,14 @@ import {
   SongLanguage,
 } from '../types';
 import { buildCues, hasExplicitHeaders } from '../lib/lyricsParser';
-import { loadSongs, saveSongs } from '../lib/storage';
+import {
+  formatSongDate,
+  loadDeletedSongIds,
+  loadSongs,
+  mergeSongLibraries,
+  saveDeletedSongIds,
+  saveSongs,
+} from '../lib/storage';
 import { loadPresentationState, PresentationSync, SyncMode } from '../lib/sync';
 
 const LANG_BADGE_COLORS: Record<SongLanguage, string> = {
@@ -72,9 +79,16 @@ export const SingerPage: React.FC = () => {
             : prev
         );
       },
-      onSongs: (serverSongs) => {
-        setSongs(serverSongs);
-        saveSongs(serverSongs);
+      onSongs: (serverSongs, serverDeleted = {}) => {
+        const { mergedSongs, mergedDeleted } = mergeSongLibraries(
+          loadSongs(),
+          serverSongs,
+          loadDeletedSongIds(),
+          serverDeleted
+        );
+        saveDeletedSongIds(mergedDeleted);
+        setSongs(mergedSongs);
+        saveSongs(mergedSongs);
       },
       onModeChange: (mode) => setSyncMode(mode),
       onPermissionDenied: (msg) => showToast(msg),
@@ -102,7 +116,9 @@ export const SingerPage: React.FC = () => {
         return (
           song.title.toLowerCase().includes(q) ||
           song.singers.toLowerCase().includes(q) ||
-          song.lyrics.toLowerCase().includes(q)
+          song.lyrics.toLowerCase().includes(q) ||
+          (song.songDate ?? '').toLowerCase().includes(q) ||
+          formatSongDate(song.songDate).toLowerCase().includes(q)
         );
       })
       .sort((a, b) => b.updatedAt - a.updatedAt);
@@ -292,7 +308,7 @@ export const SingerPage: React.FC = () => {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search song name, singer, or lyric..."
+                placeholder="Search song, singer, date, or lyric..."
                 className="w-full rounded-lg border border-border bg-background py-2.5 pl-9 pr-9 text-sm text-foreground placeholder:text-zinc-500 focus:border-primary focus:outline-none"
               />
               {searchQuery && (
@@ -380,15 +396,22 @@ export const SingerPage: React.FC = () => {
                       <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
                     </div>
 
-                    <div className="mt-2.5 flex items-center justify-between">
-                      <span
-                        className={`rounded border px-2 py-0.5 text-[10px] font-medium ${
-                          LANG_BADGE_COLORS[song.language]
-                        }`}
-                      >
-                        {song.language}
-                      </span>
-                      <span className="font-mono text-[11px] text-muted-foreground">
+                    <div className="mt-2.5 flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span
+                          className={`shrink-0 rounded border px-2 py-0.5 text-[10px] font-medium ${
+                            LANG_BADGE_COLORS[song.language]
+                          }`}
+                        >
+                          {song.language}
+                        </span>
+                        {song.songDate && (
+                          <span className="truncate font-mono text-[10px] text-muted-foreground">
+                            {formatSongDate(song.songDate)}
+                          </span>
+                        )}
+                      </div>
+                      <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
                         {hasExplicitHeaders(song.lyrics)
                           ? `${cueCount} sections`
                           : `${cueCount} lines`}
@@ -442,11 +465,18 @@ export const SingerPage: React.FC = () => {
                 <h2 className="truncate text-base font-semibold leading-snug text-foreground">
                   {selectedSong.title}
                 </h2>
-                {selectedSong.singers && (
-                  <p className="truncate text-xs text-muted-foreground">
-                    {selectedSong.singers}
-                  </p>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {selectedSong.singers && (
+                    <p className="truncate text-xs text-muted-foreground">
+                      {selectedSong.singers}
+                    </p>
+                  )}
+                  {selectedSong.songDate && (
+                    <span className="shrink-0 font-mono text-[10px] text-zinc-400">
+                      {formatSongDate(selectedSong.songDate)}
+                    </span>
+                  )}
+                </div>
               </div>
               <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
                 {cues.length} cues

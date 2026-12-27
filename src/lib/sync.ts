@@ -15,7 +15,7 @@ export type ClientRole = 'admin' | 'singer' | 'display';
 interface SyncCallbacks {
   role?: ClientRole;
   onState: (state: PresentationState, authoritative?: boolean) => void;
-  onSongs?: (songs: Song[], revision?: number) => void;
+  onSongs?: (songs: Song[], deletedIds?: Record<string, number>, revision?: number) => void;
   onModeChange?: (mode: SyncMode) => void;
   onPermissionDenied?: (message: string) => void;
 }
@@ -97,10 +97,11 @@ export class PresentationSync {
           senderId?: string;
           state?: PresentationState;
           songs?: Song[];
+          deletedIds?: Record<string, number>;
         };
         if (msg?.senderId === this.senderId) return;
         if (msg?.type === 'songs' && Array.isArray(msg.songs)) {
-          this.callbacks.onSongs?.(msg.songs);
+          this.callbacks.onSongs?.(msg.songs, msg.deletedIds);
           return;
         }
         if (msg?.state) {
@@ -207,10 +208,14 @@ export class PresentationSync {
     try {
       const res = await fetch('/api/songs', { cache: 'no-store' });
       if (!res.ok || this.disposed) return;
-      const data = (await res.json()) as { songs?: Song[]; revision?: number };
+      const data = (await res.json()) as {
+        songs?: Song[];
+        deletedIds?: Record<string, number>;
+        revision?: number;
+      };
       if (Array.isArray(data.songs)) {
-        saveSongsCache(data.songs);
-        this.callbacks.onSongs(data.songs, data.revision);
+        // Let the callback merge safely with localStorage & tombstones BEFORE caching!
+        this.callbacks.onSongs(data.songs, data.deletedIds ?? {}, data.revision);
       }
     } catch {
       // Ignore transient hiccup
@@ -237,18 +242,18 @@ export class PresentationSync {
           senderId?: string;
           state?: Partial<PresentationState>;
           songs?: Song[];
+          deletedIds?: Record<string, number>;
           songsRevision?: number;
         };
         if (payload.senderId && payload.senderId === this.senderId) return;
 
-        // Shared song library update
+        // Shared song library update — let callback merge non-destructively
         if (
           (payload.type === 'songs' || payload.type === 'init') &&
           Array.isArray(payload.songs) &&
           this.callbacks.onSongs
         ) {
-          saveSongsCache(payload.songs);
-          this.callbacks.onSongs(payload.songs, payload.songsRevision);
+          this.callbacks.onSongs(payload.songs, payload.deletedIds ?? {}, payload.songsRevision);
         }
 
         if (!payload?.state) return;
@@ -334,12 +339,19 @@ export class PresentationSync {
     }
   }
 
-  broadcastSongsLocal(songs: Song[]) {
+  broadcastSongsLocal(songs: Song[], deletedIds?: Record<string, number>) {
     saveSongsCache(songs);
-    this.channel?.postMessage({ type: 'songs', senderId: this.senderId, songs });
+    this.channel?.postMessage({
+      type: 'songs',
+      senderId: this.senderId,
+      songs,
+      deletedIds,
+    });
   }
 
-  async saveSong(song: Song): Promise<Song[] | null> {
+  async saveSong(
+    song: Song
+  ): Promise<{ songs: Song[]; deletedIds: Record<string, number> } | null> {
     if (this.mode !== 'server') return null;
     try {
       const res = await fetch('/api/songs', {
@@ -348,10 +360,12 @@ export class PresentationSync {
         body: JSON.stringify({ senderId: this.senderId, song }),
       });
       if (!res.ok) return null;
-      const data = (await res.json()) as { songs?: Song[] };
+      const data = (await res.json()) as {
+        songs?: Song[];
+        deletedIds?: Record<string, number>;
+      };
       if (Array.isArray(data.songs)) {
-        saveSongsCache(data.songs);
-        return data.songs;
+        return { songs: data.songs, deletedIds: data.deletedIds ?? {} };
       }
     } catch {
       // Offline fallback already saved locally
@@ -359,7 +373,9 @@ export class PresentationSync {
     return null;
   }
 
-  async updateSong(song: Song): Promise<Song[] | null> {
+  async updateSong(
+    song: Song
+  ): Promise<{ songs: Song[]; deletedIds: Record<string, number> } | null> {
     if (this.mode !== 'server') return null;
     try {
       const res = await fetch(`/api/songs/${encodeURIComponent(song.id)}`, {
@@ -371,10 +387,12 @@ export class PresentationSync {
         return this.saveSong(song);
       }
       if (!res.ok) return null;
-      const data = (await res.json()) as { songs?: Song[] };
+      const data = (await res.json()) as {
+        songs?: Song[];
+        deletedIds?: Record<string, number>;
+      };
       if (Array.isArray(data.songs)) {
-        saveSongsCache(data.songs);
-        return data.songs;
+        return { songs: data.songs, deletedIds: data.deletedIds ?? {} };
       }
     } catch {
       // Ignore
@@ -382,7 +400,9 @@ export class PresentationSync {
     return null;
   }
 
-  async deleteSong(songId: string): Promise<Song[] | null> {
+  async deleteSong(
+    songId: string
+  ): Promise<{ songs: Song[]; deletedIds: Record<string, number> } | null> {
     if (this.mode !== 'server') return null;
     try {
       const res = await fetch(
@@ -390,10 +410,12 @@ export class PresentationSync {
         { method: 'DELETE' }
       );
       if (!res.ok) return null;
-      const data = (await res.json()) as { songs?: Song[] };
+      const data = (await res.json()) as {
+        songs?: Song[];
+        deletedIds?: Record<string, number>;
+      };
       if (Array.isArray(data.songs)) {
-        saveSongsCache(data.songs);
-        return data.songs;
+        return { songs: data.songs, deletedIds: data.deletedIds ?? {} };
       }
     } catch {
       // Ignore
@@ -402,25 +424,41 @@ export class PresentationSync {
   }
 
   async importSongs(
-    songsToImport: Song[]
-  ): Promise<{ songs: Song[]; added: number; updated: number } | null> {
-    if (this.mode !== 'server' || songsToImport.length === 0) return null;
+    songsToImport: Song[],
+    deletedIdsToMerge: Record<string, number> = {}
+  ): Promise<{
+    songs: Song[];
+    deletedIds: Record<string, number>;
+    added: number;
+    updated: number;
+  } | null> {
+    if (
+      this.mode !== 'server' ||
+      (songsToImport.length === 0 && Object.keys(deletedIdsToMerge).length === 0)
+    ) {
+      return null;
+    }
     try {
       const res = await fetch('/api/songs/import', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ senderId: this.senderId, songs: songsToImport }),
+        body: JSON.stringify({
+          senderId: this.senderId,
+          songs: songsToImport,
+          deletedIds: deletedIdsToMerge,
+        }),
       });
       if (!res.ok) return null;
       const data = (await res.json()) as {
         songs?: Song[];
+        deletedIds?: Record<string, number>;
         added?: number;
         updated?: number;
       };
       if (Array.isArray(data.songs)) {
-        saveSongsCache(data.songs);
         return {
           songs: data.songs,
+          deletedIds: data.deletedIds ?? {},
           added: data.added ?? 0,
           updated: data.updated ?? 0,
         };

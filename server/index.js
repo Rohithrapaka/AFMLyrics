@@ -110,6 +110,10 @@ function sanitizeSong(raw, fallbackId) {
     title,
     singers: typeof raw.singers === 'string' ? raw.singers.trim() : '',
     language: VALID_LANGUAGES.has(raw.language) ? raw.language : 'Telugu',
+    songDate:
+      typeof raw.songDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.songDate.trim())
+        ? raw.songDate.trim()
+        : undefined,
     lyrics,
     preferredFormat:
       raw.preferredFormat === 'grouped' ||
@@ -135,37 +139,57 @@ function ensureDataDir() {
   }
 }
 
-function loadSongsFromDisk() {
+function loadStoreFromDisk() {
   try {
     ensureDataDir();
     if (!fs.existsSync(songsFile)) {
-      fs.writeFileSync(songsFile, JSON.stringify(SEED_SONGS, null, 2), 'utf8');
-      return [...SEED_SONGS];
+      const initial = { songs: [...SEED_SONGS], deletedIds: {} };
+      fs.writeFileSync(songsFile, JSON.stringify(initial, null, 2), 'utf8');
+      return initial;
     }
     const raw = fs.readFileSync(songsFile, 'utf8');
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
-      const cleaned = parsed.map((s) => sanitizeSong(s)).filter(Boolean);
-      return cleaned;
+      return {
+        songs: parsed.map((s) => sanitizeSong(s)).filter(Boolean),
+        deletedIds: {},
+      };
+    }
+    if (parsed && typeof parsed === 'object') {
+      return {
+        songs: Array.isArray(parsed.songs)
+          ? parsed.songs.map((s) => sanitizeSong(s)).filter(Boolean)
+          : [...SEED_SONGS],
+        deletedIds:
+          parsed.deletedIds && typeof parsed.deletedIds === 'object' && !Array.isArray(parsed.deletedIds)
+            ? parsed.deletedIds
+            : {},
+      };
     }
   } catch (err) {
     console.error('Failed to load songs from disk:', err?.message || err);
   }
-  return [...SEED_SONGS];
+  return { songs: [...SEED_SONGS], deletedIds: {} };
 }
 
-function persistSongs(nextSongs) {
+function persistSongs(nextSongs, nextDeletedIds) {
   try {
     ensureDataDir();
     const tmpFile = `${songsFile}.tmp`;
-    fs.writeFileSync(tmpFile, JSON.stringify(nextSongs, null, 2), 'utf8');
+    fs.writeFileSync(
+      tmpFile,
+      JSON.stringify({ songs: nextSongs, deletedIds: nextDeletedIds }, null, 2),
+      'utf8'
+    );
     fs.renameSync(tmpFile, songsFile);
   } catch (err) {
     console.error('Failed to persist songs to disk:', err?.message || err);
   }
 }
 
-let songs = loadSongsFromDisk();
+const initialStore = loadStoreFromDisk();
+let songs = initialStore.songs;
+let deletedIds = initialStore.deletedIds;
 let songsRevision = 1;
 
 const DEFAULT_SETTINGS = {
@@ -340,12 +364,13 @@ function readJsonBody(req, res, onParsed) {
 
 function broadcastSongs(senderId) {
   songsRevision += 1;
-  persistSongs(songs);
+  persistSongs(songs, deletedIds);
   broadcast({
     type: 'songs',
     senderId,
     bootId: BOOT_ID,
     songs,
+    deletedIds,
     songsRevision,
   });
 }
@@ -377,6 +402,7 @@ const server = http.createServer((req, res) => {
     return sendJson(res, 200, {
       bootId: BOOT_ID,
       songs,
+      deletedIds,
       revision: songsRevision,
     });
   }
@@ -388,6 +414,8 @@ const server = http.createServer((req, res) => {
       if (!clean) {
         return sendJson(res, 400, { error: 'Song title and lyrics are required' });
       }
+      // Explicit save clears any prior tombstone for this ID
+      delete deletedIds[clean.id];
       const existingIdx = songs.findIndex((s) => s.id === clean.id);
       if (existingIdx >= 0) {
         songs[existingIdx] = { ...songs[existingIdx], ...clean, updatedAt: Date.now() };
@@ -399,6 +427,7 @@ const server = http.createServer((req, res) => {
         ok: true,
         song: existingIdx >= 0 ? songs[existingIdx] : clean,
         songs,
+        deletedIds,
         revision: songsRevision,
       });
     });
@@ -407,9 +436,22 @@ const server = http.createServer((req, res) => {
   if (pathname === '/api/songs/import' && req.method === 'POST') {
     return readJsonBody(req, res, (parsed) => {
       const incoming = Array.isArray(parsed?.songs) ? parsed.songs : [];
-      if (incoming.length === 0) {
-        return sendJson(res, 400, { error: 'No songs provided' });
+      const incomingDeleted =
+        parsed?.deletedIds && typeof parsed.deletedIds === 'object' && !Array.isArray(parsed.deletedIds)
+          ? parsed.deletedIds
+          : {};
+      if (incoming.length === 0 && Object.keys(incomingDeleted).length === 0) {
+        return sendJson(res, 400, { error: 'No songs or deletions provided' });
       }
+
+      let changed = false;
+      for (const [id, ts] of Object.entries(incomingDeleted)) {
+        if (typeof ts === 'number' && (deletedIds[id] ?? 0) < ts) {
+          deletedIds[id] = ts;
+          changed = true;
+        }
+      }
+
       const byId = new Map(songs.map((s) => [s.id, s]));
       let added = 0;
       let updated = 0;
@@ -417,20 +459,30 @@ const server = http.createServer((req, res) => {
       for (const raw of incoming) {
         const clean = sanitizeSong(raw);
         if (!clean) continue;
+        const deletedAt = deletedIds[clean.id];
+        if (deletedAt && deletedAt >= clean.updatedAt) continue;
+
         const prev = byId.get(clean.id);
         if (prev) {
-          if (clean.updatedAt >= prev.updatedAt) {
+          if (clean.updatedAt > prev.updatedAt) {
             byId.set(clean.id, { ...prev, ...clean });
             updated += 1;
+            changed = true;
           }
         } else {
           byId.set(clean.id, clean);
           added += 1;
+          changed = true;
         }
       }
 
-      if (added > 0 || updated > 0) {
-        songs = Array.from(byId.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+      if (changed) {
+        songs = Array.from(byId.values())
+          .filter((s) => {
+            const deletedAt = deletedIds[s.id];
+            return !deletedAt || s.updatedAt > deletedAt;
+          })
+          .sort((a, b) => b.updatedAt - a.updatedAt);
         broadcastSongs(parsed?.senderId);
       }
 
@@ -439,6 +491,7 @@ const server = http.createServer((req, res) => {
         added,
         updated,
         songs,
+        deletedIds,
         revision: songsRevision,
       });
     });
@@ -465,22 +518,20 @@ const server = http.createServer((req, res) => {
       if (!merged) {
         return sendJson(res, 400, { error: 'Invalid song fields' });
       }
+      delete deletedIds[id];
       songs[idx] = merged;
       broadcastSongs(parsed?.senderId);
-      sendJson(res, 200, { ok: true, song: merged, songs, revision: songsRevision });
+      sendJson(res, 200, { ok: true, song: merged, songs, deletedIds, revision: songsRevision });
     });
   }
 
   if (pathname.startsWith('/api/songs/') && req.method === 'DELETE') {
     const id = decodeURIComponent(pathname.slice('/api/songs/'.length));
     const senderId = url.searchParams.get('senderId') || undefined;
-    const prevLen = songs.length;
+    deletedIds[id] = Date.now();
     songs = songs.filter((s) => s.id !== id);
-    if (songs.length === prevLen) {
-      return sendJson(res, 404, { error: 'Song not found' });
-    }
     broadcastSongs(senderId);
-    return sendJson(res, 200, { ok: true, songs, revision: songsRevision });
+    return sendJson(res, 200, { ok: true, songs, deletedIds, revision: songsRevision });
   }
 
   // ---- Presentation Live State API ----
@@ -524,6 +575,7 @@ const server = http.createServer((req, res) => {
         bootId: BOOT_ID,
         state: currentState,
         songs,
+        deletedIds,
         songsRevision,
       })}\n\n`
     );
